@@ -12,7 +12,7 @@ import {
 } from "firebase/auth";
 import {
   getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where,
-  runTransaction, writeBatch, type Firestore, type QueryConstraint,
+  runTransaction, writeBatch, limit, type Firestore, type QueryConstraint,
 } from "firebase/firestore";
 import { firebaseConfig } from "@/lib/firebase-config";
 import { hex, now, ownerCol, prepareInsert, transferBalances, type Row } from "@/lib/db-rules";
@@ -22,7 +22,7 @@ function fb(): { auth: Auth; db: Firestore } {
   if (typeof window === "undefined") throw new Error("Not available on the server");
   if (!app) {
     app = getApps()[0] ?? initializeApp(firebaseConfig);
-    void import("firebase/analytics").then(async (a) => { if (await a.isSupported()) a.getAnalytics(app!); }).catch(() => undefined);
+    void import("firebase/analytics").then(async (a) => { if (await a.isSupported() && app) a.getAnalytics(app); }).catch(() => undefined);
   }
   return { auth: getAuth(app), db: getFirestore(app) };
 }
@@ -102,6 +102,7 @@ class Query implements PromiseLike<Result> {
       const user = await currentUser();
       if (!user && !this.admin) throw new Error("Sign in required");
       const uid = user?.uid ?? "";
+      if (this.table === "transactions" && this.op !== "select") throw new Error("Payments can only be credited by admin after verification. Use Deposit or Withdraw to submit a request.");
       let out: Row[];
       if (this.op === "insert") {
         const list = Array.isArray(this.payload) ? this.payload : [this.payload ?? {}];
@@ -208,7 +209,7 @@ async function rpc(name: string, args: Record<string, unknown> = {}) {
     if (name === "submit_verification") {
       const ref = doc(db, "profiles", u.uid);
       const p = await getDoc(ref);
-      if (p.exists() && p.data()["verification_status"] !== "verified") await updateDoc(ref, { verification_status: "verified" });
+      if (p.exists() && p.data()["verification_status"] === "unverified") await updateDoc(ref, { verification_status: "pending" });
       return { data: null, error: null };
     }
     if (name === "issue_api_key") {
@@ -278,3 +279,11 @@ const client = { auth, rpc, storage, from: (t: string) => new Query(t) };
 export const supabase = client as unknown as SupabaseClient<Database>;
 /** Unscoped access for the public payment page (reads a business's link and records a payment). */
 export const publicDb = { from: (t: string) => new Query(t, true), storage };
+
+/** Private, bounded request history; never mixed into the spendable ledger. */
+export async function paymentRequestHistory(table: "deposit_requests" | "withdrawal_requests" | "settlement_requests") {
+  const user = await currentUser();
+  if (!user) throw new Error("Sign in required");
+  const snapshot = await getDocs(query(collection(fb().db, table), where("user_id", "==", user.uid), limit(100)));
+  return snapshot.docs.map(d => ({ ...d.data(), id: d.id }) as import("./pawapay").PaymentRequest).sort((a, b) => b.created_at.localeCompare(a.created_at));
+}

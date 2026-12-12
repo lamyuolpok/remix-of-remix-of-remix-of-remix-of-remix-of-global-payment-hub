@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import {
   Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, LayoutGrid, Wallet, ArrowLeftRight, Globe2, Zap, CreditCard, Code2, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, FolderOpen, Link2,
 } from "lucide-react";
+import { PawaPayMoney, Settlement } from "@/components/pawapay-payments";
+import { useBalanceCurrencies, usePawaPay } from "@/lib/use-pawapay";
 import { ContentLibrary, PaymentLinks } from "@/components/sell";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
@@ -38,6 +40,7 @@ const TABS = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
   { id: "deposit", label: "Deposit", icon: ArrowDownLeft },
   { id: "withdraw", label: "Withdraw", icon: ArrowUpRight },
+  { id: "settlement", label: "Settlement", icon: Landmark },
   { id: "balance", label: "Balance", icon: Wallet },
   { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
   { id: "methods", label: "Payment methods", icon: Globe2 },
@@ -115,18 +118,21 @@ function useBalances(): [string, number][] {
   const tx = useTx();
   const wallets = useWallets();
   const transfers = useCardTransfers();
+  const allowed = useBalanceCurrencies();
   return useMemo(() => {
     if (!tx.data || !wallets.data || !transfers.data) return [];
     const b = fundedWallets(walletBalances(tx.data, wallets.data), transfers.data);
-    return b.length ? b : [["USD", 0]];
-  }, [tx.data, wallets.data, transfers.data]);
+    const supported = b.filter(([c]) => allowed.includes(c));
+    return supported.length ? supported : [["USD", 0]];
+  }, [tx.data, wallets.data, transfers.data, allowed]);
 }
 
 function AddWallet() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const have = new Set(useBalances().map(([c]) => c));
-  const options = CURRENCIES.filter((c) => !have.has(c));
+  const allowed = useBalanceCurrencies();
+  const options = allowed.filter((c) => !have.has(c));
   const [picked, setPicked] = useState("");
   const currency = options.includes(picked) ? picked : (options[0] ?? "");
   const add = useMutation({
@@ -152,7 +158,7 @@ function AddWallet() {
               add.mutate(c.data);
             }}>
               <div><label className="text-xs text-muted-foreground" htmlFor="w-currency">Currency</label>
-                <Pick id="w-currency" label="Currency" value={currency} onChange={setPicked} options={CURRENCY_OPTIONS.filter((o) => options.includes(o.value))} className="mt-1 w-full" /></div>
+                <Pick id="w-currency" label="Currency" value={currency} onChange={setPicked} options={options.map(c => ({ value: c, label: c }))} className="mt-1 w-full" /></div>
               <Button type="submit" disabled={add.isPending} className="w-full rounded-[6px]">{add.isPending ? "Adding…" : "Add"}</Button>
             </form>
           )}
@@ -270,6 +276,7 @@ function Dashboard() {
           {tab === "overview" && <Overview verified={verified} />}
           {tab === "deposit" && <MoveMoney kind="payin" country={country} verified={verified} />}
           {tab === "withdraw" && <MoveMoney kind="withdraw" country={country} verified={verified} />}
+          {tab === "settlement" && <Settlement />}
           {tab === "balance" && <Balance action={action} verified={verified} country={country} />}
           {tab === "transactions" && <Transactions />}
           {tab === "methods" && <Methods country={country} />}
@@ -344,16 +351,12 @@ function Transactions() {
 }
 
 function Methods({ country }: { country: string }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {COUNTRIES.map((c) => (
-        <div key={c.code} className={`${card} ${c.code === country ? "ring-2 ring-primary" : ""}`}>
-          <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{c.name}</h2><span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium">{c.currency}</span></div>
-          <div className="mt-3 flex flex-wrap gap-1.5">{c.methods.map((m) => <span key={m} className="rounded-full border border-border px-2.5 py-1 text-xs">{m}</span>)}</div>
-        </div>
-      ))}
-    </div>
-  );
+  const q = usePawaPay();
+  if (q.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading payment methods…</p>;
+  if (q.isError) return <div><p role="alert" className="text-sm text-destructive">Payment methods could not be loaded.</p><Button variant="outline" onClick={() => void q.refetch()}>Try again</Button></div>;
+  const options = q.data?.deposits ?? [];
+  const countries = [...new Map(options.map(o => [o.country, o.countryName])).entries()];
+  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{countries.map(([code, name]) => <section key={code} className={card}><h2 className="font-semibold">{name}</h2><div className="mt-3 divide-y divide-border">{options.filter(o => o.country === code).map(o => <div key={o.provider + o.currency} className="flex items-center gap-3 py-3">{o.logo && <img src={o.logo} alt="" width={56} height={28} className="h-7 w-14 object-contain" />}<div className="min-w-0"><p className="text-sm font-medium">{o.name}</p><p className="text-xs text-muted-foreground">{o.currency} · Deposits · {o.status.toLowerCase()}</p></div></div>)}</div></section>)}</div>;
 }
 
 const UTIL_VIEWS = [["overview", "Overview"], ["airtime", "Airtime"], ["prices", "Price list"], ["create", "Create bill"], ["history", "History"]] as const;
@@ -685,7 +688,8 @@ function WalletActions({ verified }: { verified: boolean }) {
 function Overview({ verified }: { verified: boolean }) {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const cur = search.cur && CURRENCIES.includes(search.cur) ? search.cur : "USD";
+  const currencies = useBalanceCurrencies();
+  const cur = search.cur && currencies.includes(search.cur) ? search.cur : "USD";
   const tx = useTx();
   const cards = useQuery({ queryKey: ["cards"], queryFn: async () => {
     const { data, error } = await supabase.from("virtual_cards").select("*").order("created_at");
@@ -710,9 +714,9 @@ function Overview({ verified }: { verified: boolean }) {
           <h2 className="mt-6 text-sm font-medium opacity-80">Wallet balance</h2>
           <div className="mt-1 grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
             <div className="min-w-0">
-              <p className="break-words text-3xl font-bold">{fmt(totalIn(balances, cur), cur)}</p>
+              <p className="break-words text-3xl font-bold">{balances.some(([c, v]) => v !== 0 && c !== cur && (!RATES[c] || !RATES[cur])) ? "Conversion unavailable" : fmt(totalIn(balances, cur), cur)}</p>
             </div>
-            <Pick dark label="Display currency" value={cur} onChange={(v) => navigate({ to: ".", replace: true, search: (prev) => ({ ...prev, cur: v }) })} options={CURRENCY_OPTIONS} className="w-24" />
+            <Pick dark label="Display currency" value={cur} onChange={(v) => navigate({ to: ".", replace: true, search: (prev) => ({ ...prev, cur: v }) })} options={currencies.map(c => ({ value: c, label: c }))} className="w-24" />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Link to="/dashboard" search={{ tab: "deposit" }} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-accent px-3 text-sm font-semibold text-accent-foreground"><Plus className="h-4 w-4" />Deposit</Link>
@@ -787,108 +791,8 @@ const txSchema = z.object({
 });
 
 const METHOD_ICON = { mobile: Smartphone, bank: Landmark, card: CreditCard, other: Wallet } as const;
-const METHOD_FIELDS: Record<MethodType, { name: string; label: string; placeholder: string; inputMode?: "tel" | "numeric"; pattern?: string; maxLength?: number }[]> = {
-  mobile: [{ name: "phone", label: "Mobile number", placeholder: "+254 712 345 678", inputMode: "tel" }, { name: "holder", label: "Account name", placeholder: "Name on the mobile wallet" }],
-  bank: [{ name: "bank", label: "Bank name", placeholder: "e.g. Equity Bank" }, { name: "account", label: "Account number", placeholder: "Account number", inputMode: "numeric" }, { name: "holder", label: "Account holder name", placeholder: "Name on the account" }],
-  card: [{ name: "holder", label: "Cardholder name", placeholder: "Name on the card" }, { name: "last4", label: "Last 4 digits of the card", placeholder: "1234", inputMode: "numeric", pattern: "[0-9]{4}", maxLength: 4 }],
-  other: [{ name: "account", label: "Account or reference", placeholder: "Account, phone or reference" }],
-};
-
-function MoveMoney({ kind, country, verified }: { kind: "payin" | "payout" | "withdraw"; country: string; verified: boolean }) {
-  const qc = useQueryClient();
-  const [needVerify, setNeedVerify] = useState(false);
-  const [cc, setCc] = useState(country);
-  const c = COUNTRIES.find((x) => x.code === cc) ?? COUNTRIES[0] ?? { code: "KE", name: "Kenya", currency: "KES", methods: ["M-Pesa", "Card"] };
-  const [picked, setPicked] = useState("");
-  const method = c.methods.includes(picked) ? picked : (c.methods[0] ?? "Card");
-  const type = methodType(method);
-  const fields = METHOD_FIELDS[type];
-  const eta = settlement(kind, method).eta;
-  const tx = useTx();
-  const m = useMutation({
-    mutationFn: async (v: z.infer<typeof txSchema>) => {
-      const { data, error } = await supabase.from("transactions").insert({ kind, ...v }).select("status").single();
-      if (error) throw error;
-      return data.status;
-    },
-    onSuccess: (status) => { toast.success(`${kind === "payin" ? "Deposit" : kind === "payout" ? "Payout" : "Withdrawal"} submitted — status: ${status}`); qc.invalidateQueries({ queryKey: ["transactions"] }); },
-    onError: (e: Error) => toast.error(e.message.includes("row-level") ? "Your account must be verified first." : e.message),
-  });
-  const title = kind === "payin" ? "Deposit money" : kind === "payout" ? "Send a payout" : "Withdraw money";
-  const step = "mb-2 flex items-center gap-2 text-sm font-semibold";
-  const num = "grid h-5 w-5 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold text-primary";
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-      <form className={card + " min-w-0 space-y-5"} onSubmit={(e) => {
-        e.preventDefault();
-        const fd = new FormData(e.currentTarget);
-        const info = fields.map((f) => String(fd.get(f.name) ?? "").trim());
-        if (info.some((v) => v === "")) { toast.error("Fill in the payment information"); return; }
-        const p = txSchema.safeParse({ method, currency: c.currency, amount: fd.get("amount"), counterparty: info.join(" · ") });
-        if (!p.success) { toast.error(p.error.issues[0]?.message ?? "Check the form"); return; }
-        // Money out needs a verified account; the database enforces the same rule.
-        if (kind !== "payin" && !verified) { setNeedVerify(true); return; }
-        m.mutate(p.data);
-      }}>
-        <h2 className="font-semibold">{title}</h2>
-        <div>
-          <p className={step}><span className={num}>1</span>Country</p>
-          <Pick label="Country" value={c.code} onChange={setCc} className="w-full" options={COUNTRIES.map((x) => ({ value: x.code, label: x.name, hint: x.currency }))} />
-        </div>
-        <div>
-          <p className={step}><span className={num}>2</span>Method</p>
-          <div role="radiogroup" aria-label="Method" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {c.methods.map((mm) => {
-              const Icon = METHOD_ICON[methodType(mm)];
-              const on = mm === method;
-              return (
-                <button key={mm} type="button" role="radio" aria-checked={on} onClick={() => setPicked(mm)}
-                  className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors ${on ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}>
-                  <Icon className={`h-4 w-4 ${on ? "text-primary" : "text-muted-foreground"}`} />
-                  <span className="w-full truncate text-xs font-semibold">{mm}</span>
-                  <span className="w-full truncate text-[11px] text-muted-foreground">{settlement(kind, mm).eta}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-        <div>
-          <p className={step}><span className={num}>3</span>Amount</p>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-            <input name="amount" type="number" step="0.01" min="1" placeholder="0.00" className={input} required aria-label="Amount" />
-            <span className="grid place-items-center rounded-[6px] bg-secondary px-3 text-sm font-medium">{c.currency}</span>
-          </div>
-        </div>
-        <div>
-          <p className={step}><span className={num}>4</span>{method} information</p>
-          <div key={type} className="grid gap-2 sm:grid-cols-2">
-            {fields.map((f, i) => (
-              <input key={f.name} name={f.name} placeholder={f.placeholder} aria-label={f.label} required maxLength={f.maxLength ?? 40}
-                {...(f.inputMode ? { inputMode: f.inputMode } : {})} {...(f.pattern ? { pattern: f.pattern, title: f.label } : {})}
-                className={`${input} ${fields.length % 2 === 1 && i === fields.length - 1 ? "sm:col-span-2" : ""}`} />
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center justify-between gap-3 rounded-[6px] bg-muted px-3 py-2.5 text-sm">
-          <span className="text-muted-foreground">{kind === "payin" ? "Arrives in your wallet" : "Arrives"}</span>
-          <span className="font-semibold">{eta}</span>
-        </div>
-        <button disabled={m.isPending} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-          {m.isPending ? "Processing…" : kind === "payin" ? "Submit deposit" : kind === "payout" ? "Send payout" : "Submit withdrawal"}
-        </button>
-      </form>
-      <div className={card + " min-w-0"}><h2 className="font-semibold">{kind === "payin" ? "Deposit" : kind === "payout" ? "Payout" : "Withdrawal"} history</h2><TxTable rows={(tx.data ?? []).filter((t) => t.kind === kind)} /></div>
-      <Dialog open={needVerify} onOpenChange={setNeedVerify}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Verify your account to {kind === "payout" ? "send payouts" : "withdraw"}</DialogTitle>
-            <DialogDescription>{kind === "payout" ? "Payouts" : "Withdrawals"} are available once your business is verified. Your request was not submitted.</DialogDescription>
-          </DialogHeader>
-          <Button asChild className="rounded-[6px]"><Link to="/dashboard" search={{ tab: "settings", view: "verification" }}>Verify account</Link></Button>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+function MoveMoney(props: { kind: "payin" | "payout" | "withdraw"; country: string; verified: boolean }) {
+  return <PawaPayMoney {...props} />;
 }
 
 function Locked({ what }: { what: string }) {

@@ -11,23 +11,35 @@ export const getPawaPayCatalogue = createServerFn({ method: "GET" }).handler(asy
   const { catalogue } = await import("./pawapay.server");
   return catalogue();
 });
-export const createPawaPayDeposit = createServerFn({ method: "POST" }).middleware([firebaseBearer]).inputValidator(d => paymentInput.parse(d)).handler(async ({ data }) => {
-  setResponseHeader("Cache-Control", "no-store");
-  const { verifyFirebase, initiateDeposit } = await import("./pawapay.server");
-  return initiateDeposit(await verifyFirebase(getRequestHeader("authorization")), data);
-});
-export const checkPawaPayDeposit = createServerFn({ method: "POST" }).middleware([firebaseBearer]).inputValidator(d => z.object({ id: z.uuid() }).parse(d)).handler(async ({ data }) => {
-  setResponseHeader("Cache-Control", "no-store");
-  const { verifyFirebase, depositStatus } = await import("./pawapay.server");
-  return depositStatus(await verifyFirebase(getRequestHeader("authorization")), data.id);
-});
-export const createWithdrawalRequest = createServerFn({ method: "POST" }).middleware([firebaseBearer]).inputValidator(d => paymentInput.omit({ preAuthorisationCode: true }).parse(d)).handler(async ({ data }) => {
-  setResponseHeader("Cache-Control", "no-store");
-  const { verifyFirebase, withdrawalRequest } = await import("./pawapay.server");
-  return withdrawalRequest(await verifyFirebase(getRequestHeader("authorization")), data);
-});
-export const createSettlementRequest = createServerFn({ method: "POST" }).middleware([firebaseBearer]).inputValidator(d => bankInput.parse(d)).handler(async ({ data }) => {
-  setResponseHeader("Cache-Control", "no-store");
-  const { verifyFirebase, bankRequest } = await import("./pawapay.server");
-  return bankRequest(await verifyFirebase(getRequestHeader("authorization")), data);
-});
+export const createPawaPayDeposit = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => paymentInput.parse(d))
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const { verifyFirebase, initiateDeposit } = await import("./pawapay.server");
+    return initiateDeposit(await verifyFirebase(getRequestHeader("authorization")), data);
+  });
+export const checkPawaPayDeposit = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => z.object({ id: z.uuid() }).parse(d))
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const { verifyFirebase, depositStatus } = await import("./pawapay.server");
+    return depositStatus(await verifyFirebase(getRequestHeader("authorization")), data.id);
+  });
+export const createWithdrawalRequest = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => paymentInput.omit({ preAuthorisationCode: true }).parse(d))
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const { verifyFirebase, withdrawalRequest } = await import("./pawapay.server");
+    return withdrawalRequest(await verifyFirebase(getRequestHeader("authorization")), data);
+  });
+export const createSettlementRequest = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => bankInput.parse(d))
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const { verifyFirebase, bankRequest } = await import("./pawapay.server");
+    return bankRequest(await verifyFirebase(getRequestHeader("authorization")), data);
+  });

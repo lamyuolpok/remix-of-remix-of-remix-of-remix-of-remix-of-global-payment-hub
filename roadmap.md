@@ -31,7 +31,7 @@
 - [x] Full-screen layout with a curved graphic box.
 - [x] Sign-up phone field with flag images, country code and country search.
 - [x] Cloudflare Turnstile check on sign-in and sign-up.
-- [ ] Owner publishes firestore.rules in the Firebase console (data saving waits on this)
+- [x] Owner published the updated Firebase payment rules.
 
 # pawaPay deposits, withdrawals and settlements
 - [ ] Review all pawaPay documentation and account-enabled countries/providers.
@@ -40,3 +40,4 @@
 - [ ] Save manual mobile withdrawal requests and Settlement bank details for future admin review.
 - [ ] Restrict balance currency choices to enabled currencies plus USD/EUR/GBP.
 - [ ] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
+- [ ] Resume and finish the remixed payment screens, safety tests and signed-in verification.

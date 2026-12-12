@@ -54,4 +54,4 @@ use the editor.
 - public.team_members is the owner's list of invited people with role and allowed sections; it grants no data access yet. When it does, enforce it in database policies through a security definer helper, never in the UI alone. Why: access must be checked server-side.
 - Money-out forms stay open to everyone; MoveMoney asks for verification on submit and the transactions policy still enforces it. No "sandbox" wording anywhere. Why: owner wants a live product where only some services need verification.
 
-- Data/sign-in: src/lib/db.ts (Firebase, Supabase-shaped API); rules in db-rules.ts + firestore.rules. Why: Firebase is the only backend.
+- Firebase: db.ts + firestore.rules; see src/lib/AGENTS.md. Why: no client credit.
