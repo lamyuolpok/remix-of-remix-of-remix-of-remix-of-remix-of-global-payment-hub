@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, ExternalLink, Folder, FileText, FolderPlus, Upload, Link2, Trash2, Plus, Smartphone, Landmark, CreditCard, Wallet, Check, Image as ImageIcon, Film, Music } from "lucide-react";
+import { ArrowRight, Copy, ExternalLink, Folder, FileText, FolderPlus, Upload, Link2, Trash2, Plus, Smartphone, Landmark, CreditCard, Wallet, Check, Image as ImageIcon, Film, Music } from "lucide-react";
 import { supabase } from "@/lib/db";
 import { ALL_METHODS, CURRENCIES, fmt, methodType } from "@/lib/payments";
 import { Button } from "@/components/ui/button";
@@ -83,28 +83,53 @@ export function LinkDialog({ open, onClose, content }: { open: boolean; onClose:
 
 function LinkRows({ links, items }: { links: PLink[]; items?: Item[] }) {
   const qc = useQueryClient();
+  const [openId, setOpenId] = useState("");
   const toggle = useMutation({
     mutationFn: async (l: PLink) => { const { error } = await supabase.from("payment_links").update({ active: !l.active }).eq("id", l.id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["links"] }), onError: (e: Error) => toast.error(e.message),
   });
-  if (!links.length) return <p className="py-6 text-center text-sm text-muted-foreground">No payment links yet.</p>;
+  if (!links.length) return <p className="py-8 text-center text-sm text-muted-foreground">No payment links yet.</p>;
+  const selected = links.find((l) => l.id === openId);
+  const unlocks = (l: PLink) => l.content_id && items ? (items.find((i) => i.id === l.content_id)?.name ?? "Content") : "";
+  const state = (l: PLink) => <span className={`inline-flex whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-medium ${l.active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>{l.active ? "Active" : "Off"}</span>;
   return (
-    <ul className="divide-y divide-border">
-      {links.map((l) => (
-        <li key={l.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
-          <div className="min-w-0">
-            <p className="truncate font-medium">{l.title} {!l.active && <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Off</span>}</p>
-            <p className="truncate font-mono text-xs text-muted-foreground">{payUrl(l.slug)}</p>
-            <p className="truncate text-xs text-muted-foreground">{l.methods.length ? `${l.methods.length} methods` : "All methods"}{l.content_id && items ? ` · Unlocks ${items.find((i) => i.id === l.content_id)?.name ?? "content"}` : ""}</p>
-          </div>
-          <div className="flex items-center gap-1.5"><span className="text-sm font-semibold">{fmt(Number(l.amount), l.currency)}</span>
-            <CopyBtn slug={l.slug} />
-            <a href={`/pay/${l.slug}`} target="_blank" rel="noreferrer" className="rounded-full bg-secondary p-2" aria-label="Open payment page"><ExternalLink className="h-3.5 w-3.5" /></a>
-            <button type="button" onClick={() => toggle.mutate(l)} className="rounded-full px-2 py-1 text-xs hover:bg-secondary">{l.active ? "Turn off" : "Turn on"}</button>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr><th className="px-2 py-3">Price</th><th className="px-2">ID</th><th className="px-2">{items ? "Content" : "Title"}</th><th className="px-2">Date</th><th className="px-2">Status</th><th className="relative w-10"><span className="sr-only">Details</span></th></tr>
+          </thead>
+          <tbody>
+            {links.map((l) => (
+              <tr key={l.id} onClick={() => setOpenId(l.id)} className="cursor-pointer border-t border-border transition-colors hover:bg-muted/70">
+                <td className="whitespace-nowrap px-2 py-3 font-medium">{fmt(Number(l.amount), l.currency)}</td>
+                <td className="px-2 font-mono text-xs"><Button variant="link" size="sm" className="h-auto max-w-40 justify-start truncate p-0 font-mono text-xs" aria-label={`View link ${l.slug}`} onClick={(e) => { e.stopPropagation(); setOpenId(l.id); }}>{l.slug}</Button></td>
+                <td className="max-w-48 truncate px-2">{unlocks(l) || l.title}</td>
+                <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">{new Date(l.created_at).toLocaleDateString()}</td>
+                <td className="px-2">{state(l)}</td>
+                <td><ArrowRight className="h-4 w-4 text-muted-foreground" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Dialog open={!!selected} onOpenChange={(o) => { if (!o) setOpenId(""); }}>
+        <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-[8px] sm:rounded-[8px]">
+          <DialogHeader><DialogTitle>Payment link details</DialogTitle><DialogDescription>Share this link to get paid</DialogDescription></DialogHeader>
+          {selected && <>
+            <div className="flex items-center justify-between gap-3 border-b border-border pb-4"><p className="text-2xl font-semibold">{fmt(Number(selected.amount), selected.currency)}</p>{state(selected)}</div>
+            <dl className="space-y-4 text-sm">
+              {([["ID", selected.slug], ["Title", selected.title], ["Link", payUrl(selected.slug)], ["Information", selected.description ?? "—"], ["Methods", selected.methods.length ? selected.methods.join(", ") : "All methods"], ...(unlocks(selected) ? [["Unlocks", unlocks(selected)]] : []), ["Date", new Date(selected.created_at).toLocaleString()], ["Currency", selected.currency]] as [string, string][]).map(([label, value]) => <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value}</dd></div>)}
+            </dl>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="rounded-[6px]" onClick={() => { void navigator.clipboard.writeText(payUrl(selected.slug)); toast.success("Link copied"); }}><Copy className="size-3.5" />Copy link</Button>
+              <Button asChild variant="outline" className="rounded-[6px]"><a href={`/pay/${selected.slug}`} target="_blank" rel="noreferrer"><ExternalLink className="size-3.5" />Open page</a></Button>
+              <Button variant="outline" className="rounded-[6px]" disabled={toggle.isPending} onClick={() => toggle.mutate(selected)}>{selected.active ? "Turn off" : "Turn on"}</Button>
+            </div>
+          </>}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Landmark, RefreshCw, Smartphone } from "lucide-react";
+import { ArrowRight, Landmark, RefreshCw, Smartphone, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,9 +21,17 @@ import {
 } from "@/components/ui/dialog";
 import { usePawaPay } from "@/lib/use-pawapay";
 import { paymentRequestHistory } from "@/lib/db";
-import { bankInput, validateBank, validatePayment, type PaymentRequest } from "@/lib/pawapay";
+import {
+  bankInput,
+  settlementWallets,
+  validateBank,
+  validateBankWithdrawal,
+  validatePayment,
+  type PaymentRequest,
+} from "@/lib/pawapay";
 import {
   checkPawaPayDeposit,
+  createBankWithdrawalRequest,
   createPawaPayDeposit,
   createSettlementRequest,
   createWithdrawalRequest,
@@ -160,7 +168,7 @@ function RequestHistory({
         </p>
       ) : !q.data.length ? (
         <p className="py-8 text-center text-sm text-muted-foreground">
-          {bank ? "No bank details submitted yet." : "No transactions yet."}
+          {bank ? "No bank accounts added yet." : "No transactions yet."}
         </p>
       ) : (
         <div className="mt-3 overflow-x-auto">
@@ -206,7 +214,9 @@ function RequestHistory({
                     </Button>
                   </td>
                   <td className="max-w-48 truncate px-2">
-                    {bank ? `${r.account ?? "—"} · ${r.currency}` : (r.phone ?? "—")}
+                    {bank
+                      ? `${r.account ?? "—"} · ${r.currency}`
+                      : (r.phone ?? (r.bank ? `${r.bank} · ${r.account ?? ""}` : "—"))}
                   </td>
                   <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">
                     {new Date(r.created_at).toLocaleDateString()}
@@ -231,7 +241,7 @@ function RequestHistory({
       >
         <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-[8px] sm:rounded-[8px]">
           <DialogHeader>
-            <DialogTitle>{bank ? "Bank details" : "Transaction details"}</DialogTitle>
+            <DialogTitle>{bank ? "Bank account" : "Transaction details"}</DialogTitle>
             <DialogDescription>
               {bank ? "Submitted for admin review" : "Payment record"}
             </DialogDescription>
@@ -282,10 +292,14 @@ export function PawaPayMoney({
   kind,
   country,
   verified,
+  top,
+  offset = 0,
 }: {
   kind: "payin" | "payout" | "withdraw";
   country: string;
   verified: boolean;
+  top?: ReactNode;
+  offset?: number;
 }) {
   const deposit = kind === "payin";
   const config = usePawaPay();
@@ -378,6 +392,7 @@ export function PawaPayMoney({
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       <div className={card + " min-w-0"}>
         <h2 className="font-semibold">{title}</h2>
+        {top}
         {config.isPending ? (
           <p role="status" className="py-8 text-center text-sm text-muted-foreground">
             Loading payment methods…
@@ -403,7 +418,7 @@ export function PawaPayMoney({
                   : "Mobile money withdrawals are not available yet."}
               </span>
             </div>
-            {!deposit && (
+            {!deposit && !top && (
               <Link
                 to="/dashboard"
                 search={{ tab: "settlement" }}
@@ -446,7 +461,7 @@ export function PawaPayMoney({
             <fieldset disabled={busyRequest} className="min-w-0 space-y-5 disabled:opacity-70">
               <div>
                 <p className={step}>
-                  <span className={num}>1</span>Country
+                  <span className={num}>{offset + 1}</span>Country
                 </p>
                 <Choice
                   label="Country"
@@ -457,7 +472,7 @@ export function PawaPayMoney({
               </div>
               <div>
                 <p className={step}>
-                  <span className={num}>2</span>Method
+                  <span className={num}>{offset + 2}</span>Method
                 </p>
                 <div
                   role="radiogroup"
@@ -500,7 +515,7 @@ export function PawaPayMoney({
               </div>
               <div>
                 <p className={step}>
-                  <span className={num}>3</span>Amount
+                  <span className={num}>{offset + 3}</span>Amount
                 </p>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                   <InputField
@@ -533,7 +548,7 @@ export function PawaPayMoney({
               </div>
               <div>
                 <p className={step}>
-                  <span className={num}>4</span>
+                  <span className={num}>{offset + 4}</span>
                   {option?.name ?? "Mobile money"} information
                 </p>
                 <div className="grid gap-2">
@@ -715,11 +730,18 @@ export function PawaPayMoney({
   );
 }
 export function Settlement() {
+  const accounts = useQuery({
+    queryKey: ["settlement_requests"],
+    queryFn: () => paymentRequestHistory("settlement_requests"),
+    retry: false,
+  });
+  const hasCross = (accounts.data ?? []).some((r) => r.account_type === "cross-border");
   const config = usePawaPay();
   const all = config.data?.deposits ?? [];
-  const [type, setType] = useState("cross-border"),
+  const [chosen, setType] = useState("cross-border"),
     [country, setCountry] = useState(""),
     [cur, setCur] = useState("USD");
+  const type = hasCross ? "local" : chosen;
   const countries = [
     ...new Map(all.map((o) => [o.country, { value: o.country, label: o.countryName }])).values(),
   ];
@@ -731,6 +753,7 @@ export function Settlement() {
       ? ["USD", "EUR", "GBP"]
       : [...new Set(all.filter((o) => o.country === localCountry).map((o) => o.currency))];
   const currency = currencies.includes(cur) ? cur : (currencies[0] ?? "");
+  const form = useRef<HTMLFormElement>(null);
   const save = useServerFn(createSettlementRequest);
   const qc = useQueryClient();
   const [id, setId] = useState("");
@@ -739,7 +762,8 @@ export function Settlement() {
   const m = useMutation({
     mutationFn: (v: typeof bankInput._output) => save({ data: v }),
     onSuccess: () => {
-      setNotice("Bank details submitted for admin review. No money was sent.");
+      setNotice("Bank account added. You can add another account.");
+      form.current?.reset();
       setFailure("");
       setId("");
       void qc.invalidateQueries({ queryKey: ["settlement_requests"] });
@@ -752,9 +776,10 @@ export function Settlement() {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       <div className={card + " min-w-0"}>
-        <h2 className="font-semibold">Settlement bank details</h2>
+        <h2 className="font-semibold">Add settlement account</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Add the bank account your money should be settled to. Saving it does not send money.
+          Add each bank account your money should be settled to: one cross-border account and a
+          local account for each country.
         </p>
         {config.isPending ? (
           <p role="status" className="py-8 text-center text-sm text-muted-foreground">
@@ -775,6 +800,7 @@ export function Settlement() {
           </div>
         ) : (
           <form
+            ref={form}
             className="mt-5 space-y-5"
             onSubmit={(e) => {
               e.preventDefault();
@@ -794,7 +820,7 @@ export function Settlement() {
                 return;
               }
               try {
-                validateBank(parsed.data, all);
+                validateBank(parsed.data, all, hasCross);
                 m.mutate(parsed.data);
               } catch (e) {
                 toast.error(e instanceof Error ? e.message : "Check your bank details.");
@@ -817,18 +843,19 @@ export function Settlement() {
                     type="button"
                     role="radio"
                     aria-checked={type === v}
+                    disabled={v === "cross-border" && hasCross}
                     onClick={() => {
                       setType(v);
                       setId("");
                     }}
-                    className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors ${type === v ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
+                    className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors disabled:opacity-50 ${type === v ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
                   >
                     <Landmark
                       className={`h-4 w-4 ${type === v ? "text-primary" : "text-muted-foreground"}`}
                     />
                     <span className="w-full truncate text-xs font-semibold">{name}</span>
                     <span className="w-full truncate text-[11px] text-muted-foreground">
-                      {hint}
+                      {v === "cross-border" && hasCross ? "Already added" : hint}
                     </span>
                   </button>
                 ))}
@@ -885,8 +912,12 @@ export function Settlement() {
               </div>
             </div>
             <div className={note}>
-              <span className="text-muted-foreground">Checked by</span>
-              <span className="font-semibold">Admin review</span>
+              <span className="text-muted-foreground">Wallets it can take</span>
+              <span className="text-right font-semibold">
+                {settlementWallets(type, currency, [...new Set(all.map((o) => o.currency))]).join(
+                  ", ",
+                )}
+              </span>
             </div>
             {notice && (
               <p role="status" className="text-sm text-success">
@@ -899,12 +930,225 @@ export function Settlement() {
               </p>
             )}
             <button type="submit" disabled={m.isPending || !currency} className={submit}>
-              {m.isPending ? "Submitting…" : "Submit bank details"}
+              {m.isPending ? "Adding…" : "Add bank account"}
             </button>
           </form>
         )}
       </div>
-      <RequestHistory title="Submitted bank details" table="settlement_requests" />
+      <RequestHistory title="Your settlement accounts" table="settlement_requests" />
+    </div>
+  );
+}
+
+/** Withdraw page: choose where the money goes first, then the matching form. */
+export function WithdrawMoney({ country, verified }: { country: string; verified: boolean }) {
+  const [to, setTo] = useState<"mobile" | "bank">("mobile");
+  const tiles = [
+    ["mobile", "Mobile money", "To a mobile wallet", Smartphone],
+    ["bank", "Bank", "To your bank account", Landmark],
+    ["other", "Other", "Coming soon", Wallet],
+  ] as const;
+  const top = (
+    <div className="mt-5">
+      <p className={step}>
+        <span className={num}>1</span>Withdraw to
+      </p>
+      <div role="radiogroup" aria-label="Withdraw to" className="grid grid-cols-3 gap-2">
+        {tiles.map(([v, name, hint, Icon]) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={to === v}
+            disabled={v === "other"}
+            onClick={() => v !== "other" && setTo(v)}
+            className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors disabled:opacity-50 ${to === v ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
+          >
+            <Icon className={`h-4 w-4 ${to === v ? "text-primary" : "text-muted-foreground"}`} />
+            <span className="w-full truncate text-xs font-semibold">{name}</span>
+            <span className="w-full truncate text-[11px] text-muted-foreground">{hint}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return to === "mobile" ? (
+    <PawaPayMoney kind="withdraw" country={country} verified={verified} top={top} offset={1} />
+  ) : (
+    <BankWithdraw verified={verified} top={top} />
+  );
+}
+function BankWithdraw({ verified, top }: { verified: boolean; top: ReactNode }) {
+  const accounts = useQuery({
+    queryKey: ["settlement_requests"],
+    queryFn: () => paymentRequestHistory("settlement_requests"),
+    retry: false,
+  });
+  const usable = (accounts.data ?? []).filter((a) => a.status !== "rejected");
+  const [picked, setPicked] = useState("");
+  const account = usable.find((a) => a.id === picked) ?? usable[0];
+  const [id, setId] = useState("");
+  const [needVerify, setNeedVerify] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const qc = useQueryClient();
+  const save = useServerFn(createBankWithdrawalRequest);
+  const m = useMutation({
+    mutationFn: (v: { id: string; settlement_id: string; amount: string }) => save({ data: v }),
+    onSuccess: () => {
+      toast.success("Withdrawal submitted for admin review. No money was sent.");
+      setId("");
+      form.current?.reset();
+      void qc.invalidateQueries({ queryKey: ["withdrawal_requests"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className={card + " min-w-0"}>
+        <h2 className="font-semibold">Withdraw money</h2>
+        {top}
+        {accounts.isPending ? (
+          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+            Loading bank accounts…
+          </p>
+        ) : accounts.isError ? (
+          <div role="alert" className="py-6">
+            <p className="text-sm text-destructive">Bank accounts could not be loaded.</p>
+            <Button
+              variant="outline"
+              className="mt-3 rounded-[6px]"
+              onClick={() => void accounts.refetch()}
+            >
+              <RefreshCw />
+              Try again
+            </Button>
+          </div>
+        ) : !account ? (
+          <div className="mt-5 space-y-4">
+            <div className={note}>
+              <span className="text-muted-foreground">
+                Add a settlement bank account first, then withdraw to it.
+              </span>
+            </div>
+            <Link
+              to="/dashboard"
+              search={{ tab: "settlement" }}
+              className={submit + " flex items-center justify-center gap-2"}
+            >
+              <Landmark className="h-4 w-4" />
+              Add bank account
+            </Link>
+          </div>
+        ) : (
+          <form
+            ref={form}
+            className="mt-5 space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!verified) {
+                setNeedVerify(true);
+                return;
+              }
+              try {
+                const amount = validateBankWithdrawal(
+                  account,
+                  String(new FormData(e.currentTarget).get("amount") ?? "").trim(),
+                );
+                const requestId = id || crypto.randomUUID();
+                setId(requestId);
+                m.mutate({ id: requestId, settlement_id: account.id, amount });
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Check your withdrawal details.");
+              }
+            }}
+          >
+            <div>
+              <p className={step}>
+                <span className={num}>2</span>Bank account
+              </p>
+              <div
+                role="radiogroup"
+                aria-label="Bank account"
+                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+              >
+                {usable.map((a) => {
+                  const on = a.id === account.id;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      onClick={() => {
+                        setPicked(a.id);
+                        setId("");
+                      }}
+                      className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors ${on ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
+                    >
+                      <Landmark
+                        className={`h-4 w-4 ${on ? "text-primary" : "text-muted-foreground"}`}
+                      />
+                      <span className="w-full truncate text-xs font-semibold">{a.bank}</span>
+                      <span className="w-full truncate text-[11px] text-muted-foreground">
+                        •••• {(a.account ?? "").slice(-4)} · {a.currency}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Link
+                to="/dashboard"
+                search={{ tab: "settlement" }}
+                className="mt-2 inline-block text-xs font-medium text-primary"
+              >
+                Add another bank account
+              </Link>
+            </div>
+            <div>
+              <p className={step}>
+                <span className={num}>3</span>Amount
+              </p>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <InputField
+                  name="amount"
+                  label="Amount"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  maxLength={21}
+                  onChange={() => setId("")}
+                />
+                <span className="grid place-items-center rounded-[6px] bg-secondary px-3 text-sm font-medium">
+                  {account.currency}
+                </span>
+              </div>
+            </div>
+            <div className={note}>
+              <span className="text-muted-foreground">Arrives</span>
+              <span className="text-right font-semibold">After admin review</span>
+            </div>
+            <button type="submit" className={submit} disabled={m.isPending}>
+              {m.isPending ? "Submitting…" : "Submit withdrawal"}
+            </button>
+          </form>
+        )}
+        <Dialog open={needVerify} onOpenChange={setNeedVerify}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Verify your account to withdraw</DialogTitle>
+              <DialogDescription>
+                Withdrawals are available once your business is verified. Your request was not
+                submitted.
+              </DialogDescription>
+            </DialogHeader>
+            <Button asChild className="rounded-[6px]">
+              <Link to="/dashboard" search={{ tab: "settings", view: "verification" }}>
+                Verify account
+              </Link>
+            </Button>
+          </DialogContent>
+        </Dialog>
+      </div>
+      <RequestHistory title="Withdrawal history" table="withdrawal_requests" />
     </div>
   );
 }

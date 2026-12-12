@@ -175,7 +175,23 @@ export const bankInput = z.object({
   country: z.string().trim().min(2).max(80),
   currency: z.string().length(3),
 });
-export function validateBank(v: z.infer<typeof bankInput>, options: PaymentOption[]) {
+/** pawaPay's rule for a local account: its own currency, plus these wallets for XOF, XAF and CDF accounts. */
+export function settlementWallets(type: string, currency: string, enabled: string[]): string[] {
+  if (type === "cross-border") return enabled;
+  const extra: Record<string, string[]> = {
+    XOF: ["XAF", "CDF", "USD"],
+    XAF: ["XOF", "CDF", "USD"],
+    CDF: ["USD"],
+  };
+  return [currency, ...(extra[currency] ?? [])];
+}
+export function validateBank(
+  v: z.infer<typeof bankInput>,
+  options: PaymentOption[],
+  hasCrossBorder = false,
+) {
+  if (v.account_type === "cross-border" && hasCrossBorder)
+    throw new Error("You can add one cross-border account. Add a local account instead.");
   if (v.account_type === "cross-border" && !["USD", "EUR", "GBP"].includes(v.currency))
     throw new Error("Cross-border settlement accounts must use USD, EUR or GBP.");
   if (
@@ -184,7 +200,27 @@ export function validateBank(v: z.infer<typeof bankInput>, options: PaymentOptio
   )
     throw new Error("Choose an enabled local country and its currency.");
 }
+export const bankWithdrawalInput = z.object({
+  id: z.uuidv4(),
+  settlement_id: z.uuid(),
+  amount: z.string().trim().min(1).max(23),
+});
+/** A bank withdrawal goes only to one of the business's own saved accounts, in that account's currency. */
+export function validateBankWithdrawal(
+  account: Record<string, unknown> | null | undefined,
+  amount: string,
+) {
+  if (!account || typeof account["currency"] !== "string")
+    throw new Error("Choose one of your saved bank accounts.");
+  if (account["status"] === "rejected")
+    throw new Error("This bank account was rejected. Choose another account.");
+  if (!/^\d{1,18}(\.\d{1,2})?$/.test(amount) || !(Number(amount) > 0))
+    throw new Error("Enter an amount with up to 2 decimal places.");
+  return canonicalAmount(amount);
+}
 export type PaymentRequest = {
+  method?: string;
+  holder?: string;
   id: string;
   created_at: string;
   amount?: string;

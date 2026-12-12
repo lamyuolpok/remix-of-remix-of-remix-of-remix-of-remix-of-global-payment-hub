@@ -133,6 +133,36 @@ suite("Firebase payment security rules", () => {
     );
     await assertSucceeds(setDoc(doc(db, "withdrawal_requests/request"), mobile));
   });
+  it("accepts a bank withdrawal only to the owner's own saved account", async () => {
+    const account = (user_id: string) => ({ id: user_id, user_id, bank: "Bank", currency: "USD" });
+    await env.withSecurityRulesDisabled(async (c) => {
+      await setDoc(doc(c.firestore(), "profiles/owner"), {
+        id: "owner",
+        verification_status: "verified",
+      });
+      await setDoc(doc(c.firestore(), "settlement_requests/mine"), account("owner"));
+      await setDoc(doc(c.firestore(), "settlement_requests/theirs"), account("other"));
+    });
+    const db = env.authenticatedContext("owner").firestore();
+    const r = {
+      id: "bankout",
+      user_id: "owner",
+      method: "bank",
+      settlement_id: "mine",
+      bank: "Bank",
+      account: "00123456",
+      country: "United Kingdom",
+      currency: "USD",
+      amount: "250",
+      status: "pending",
+      created_at: mobile.created_at,
+    };
+    await assertFails(
+      setDoc(doc(db, "withdrawal_requests/bankout"), { ...r, settlement_id: "theirs" }),
+    );
+    await assertFails(setDoc(doc(db, "withdrawal_requests/bankout"), { ...r, status: "approved" }));
+    await assertSucceeds(setDoc(doc(db, "withdrawal_requests/bankout"), r));
+  });
   it("does not grant arbitrary collections through the owner wildcard", async () => {
     await assertFails(
       setDoc(doc(env.authenticatedContext("owner").firestore(), "admin_roles/owner"), {

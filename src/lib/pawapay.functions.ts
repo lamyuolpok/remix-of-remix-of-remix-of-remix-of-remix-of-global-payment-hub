@@ -1,7 +1,7 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { paymentInput, bankInput } from "./pawapay";
+import { paymentInput, bankInput, bankWithdrawalInput } from "./pawapay";
 const firebaseBearer = createMiddleware({ type: "function" }).client(async ({ next }) => {
   const { firebaseIdToken } = await import("./db");
   const token = await firebaseIdToken();
@@ -42,4 +42,12 @@ export const createSettlementRequest = createServerFn({ method: "POST" })
     setResponseHeader("Cache-Control", "no-store");
     const { verifyFirebase, bankRequest } = await import("./pawapay.server");
     return bankRequest(await verifyFirebase(getRequestHeader("authorization")), data);
+  });
+export const createBankWithdrawalRequest = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => bankWithdrawalInput.parse(d))
+  .handler(async ({ data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const { verifyFirebase, bankWithdrawalRequest } = await import("./pawapay.server");
+    return bankWithdrawalRequest(await verifyFirebase(getRequestHeader("authorization")), data);
   });

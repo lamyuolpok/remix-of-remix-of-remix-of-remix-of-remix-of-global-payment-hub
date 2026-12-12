@@ -7,8 +7,15 @@ import {
   validatePayment,
   bankInput,
   validateBank,
+  validateBankWithdrawal,
+  settlementWallets,
 } from "@/lib/pawapay";
-import { initiateDeposit, withdrawalRequest, depositStatus } from "@/lib/pawapay.server";
+import {
+  initiateDeposit,
+  withdrawalRequest,
+  depositStatus,
+  bankWithdrawalRequest,
+} from "@/lib/pawapay.server";
 const config = {
   countries: [
     {
@@ -97,6 +104,41 @@ describe("pawaPay account rules", () => {
     for (const currency of ["USD", "EUR", "GBP"])
       expect(() => validateBank({ ...v, currency }, options)).not.toThrow();
     expect(() => validateBank({ ...v, currency: "KES" }, options)).toThrow("USD, EUR or GBP");
+  });
+  it("allows several local bank accounts but only one cross-border account", () => {
+    const v = bankInput.parse({
+      id: input.id,
+      account_type: "local",
+      holder: "Alex Jones",
+      account: "00123456",
+      bank: "Bank",
+      swift: "BARCGB22",
+      branch: "Nairobi",
+      branch_address: "1 High Street",
+      sort_code: "",
+      country: "KEN",
+      currency: "KES",
+    });
+    expect(() => validateBank(v, options, true)).not.toThrow();
+    expect(() =>
+      validateBank({ ...v, account_type: "cross-border", currency: "USD" }, options, true),
+    ).toThrow("one cross-border account");
+  });
+  it("links wallets to a bank account the way pawaPay does", () => {
+    expect(settlementWallets("cross-border", "USD", ["KES", "XOF"])).toEqual(["KES", "XOF"]);
+    expect(settlementWallets("local", "KES", ["KES", "XOF"])).toEqual(["KES"]);
+    expect(settlementWallets("local", "XOF", [])).toEqual(["XOF", "XAF", "CDF", "USD"]);
+    expect(settlementWallets("local", "CDF", [])).toEqual(["CDF", "USD"]);
+  });
+  it("sends a bank withdrawal only to a saved, unrejected account with a valid amount", () => {
+    const account = { id: "a", currency: "USD", status: "pending" };
+    expect(validateBankWithdrawal(account, "250.50")).toBe("250.5");
+    expect(() => validateBankWithdrawal(null, "250")).toThrow("saved bank accounts");
+    expect(() => validateBankWithdrawal({ ...account, status: "rejected" }, "250")).toThrow(
+      "rejected",
+    );
+    for (const amount of ["0", "-5", "1.999", "abc"])
+      expect(() => validateBankWithdrawal(account, amount)).toThrow("amount");
   });
   it("requires all pawaPay bank fields and permits optional sort code", () => {
     expect(
@@ -190,6 +232,58 @@ describe("financial safeguards", () => {
     setupFetch(async () => Response.json(config));
     await expect(withdrawalRequest(session, input)).rejects.toThrow("not enabled");
     expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  });
+  it("saves a bank withdrawal for admin review without sending money or crediting a wallet", async () => {
+    const request = {
+      id: input.id,
+      settlement_id: "0b0e7d6a-3f61-4c27-9d51-2f5c3a1f7e10",
+      amount: "250",
+    };
+    const saved: Record<string, { stringValue: string }>[] = [];
+    let status = "unverified";
+    setupFetch(async (url, init) => {
+      if (url.includes("/profiles/"))
+        return Response.json({ fields: { verification_status: { stringValue: status } } });
+      if (url.includes(":runQuery")) {
+        const filters = JSON.parse(String(init?.body)).structuredQuery.where.compositeFilter
+          .filters as { fieldFilter: { value: { stringValue: string } } }[];
+        return filters[1]?.fieldFilter.value.stringValue === request.settlement_id
+          ? Response.json([
+              {
+                document: {
+                  fields: Object.fromEntries(
+                    Object.entries({
+                      id: request.settlement_id,
+                      user_id: "owner",
+                      bank: "Equity",
+                      account: "00123456",
+                      country: "KEN",
+                      currency: "KES",
+                      status: "pending",
+                    }).map(([k, v]) => [k, { stringValue: v }]),
+                  ),
+                },
+              },
+            ])
+          : Response.json([]);
+      }
+      saved.push(JSON.parse(String(init?.body)).fields);
+      return Response.json({});
+    });
+    await expect(bankWithdrawalRequest(session, request)).rejects.toThrow("Verify your business");
+    status = "verified";
+    await expect(
+      bankWithdrawalRequest(session, { ...request, settlement_id: input.id }),
+    ).rejects.toThrow("saved bank accounts");
+    expect(saved).toHaveLength(0);
+    expect(await bankWithdrawalRequest(session, request)).toEqual({
+      id: input.id,
+      status: "pending",
+    });
+    expect(saved[0]?.["currency"]?.stringValue).toBe("KES");
+    expect(saved[0]?.["status"]?.stringValue).toBe("pending");
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.some((u) => u.includes("pawapay") || u.includes("/transactions"))).toBe(false);
   });
   it("reads the payment status inside FOUND, not the outer response status", async () => {
     setupFetch(async (url) =>

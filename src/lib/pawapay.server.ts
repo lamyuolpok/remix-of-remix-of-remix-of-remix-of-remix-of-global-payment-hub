@@ -5,6 +5,8 @@ import {
   paymentOptions,
   validatePayment,
   validateBank,
+  validateBankWithdrawal,
+  type bankWithdrawalInput,
   type bankInput,
   type paymentInput,
 } from "./pawapay";
@@ -73,7 +75,7 @@ type Value = {
   doubleValue?: number;
   booleanValue?: boolean;
 };
-async function readRecord(session: Session, table: string, id: string) {
+async function readRecord(session: Session, table: string, id: string, field = "id") {
   if (table.endsWith("_requests")) {
     // An owner-scoped query can safely return no rows without granting access to
     // another user's document or requiring a special missing-document permission.
@@ -96,7 +98,7 @@ async function readRecord(session: Session, table: string, id: string) {
                 },
                 {
                   fieldFilter: {
-                    field: { fieldPath: "id" },
+                    field: { fieldPath: field },
                     op: "EQUAL",
                     value: { stringValue: id },
                   },
@@ -274,10 +276,39 @@ export async function withdrawalRequest(session: Session, v: z.infer<typeof paym
 }
 export async function bankRequest(session: Session, v: z.infer<typeof bankInput>) {
   const config = await catalogue();
-  validateBank(v, config.deposits);
+  const crossBorder =
+    v.account_type === "cross-border"
+      ? await readRecord(session, "settlement_requests", "cross-border", "account_type")
+      : null;
+  validateBank(v, config.deposits, !!crossBorder && crossBorder["id"] !== v.id);
   await saveRequest(session, "settlement_requests", {
     ...v,
     user_id: session.uid,
+    status: "pending",
+    created_at: new Date().toISOString(),
+  });
+  return { id: v.id, status: "pending" };
+}
+/** Saves a request to pay out to the business's own saved bank account; an admin sends the money. */
+export async function bankWithdrawalRequest(
+  session: Session,
+  v: z.infer<typeof bankWithdrawalInput>,
+) {
+  const profile = await readRecord(session, "profiles", session.uid);
+  if (profile?.["verification_status"] !== "verified")
+    throw new Error("Verify your business before submitting a withdrawal.");
+  const account = await readRecord(session, "settlement_requests", v.settlement_id);
+  const amount = validateBankWithdrawal(account, v.amount);
+  await saveRequest(session, "withdrawal_requests", {
+    id: v.id,
+    user_id: session.uid,
+    method: "bank",
+    settlement_id: v.settlement_id,
+    bank: String(account?.["bank"] ?? ""),
+    account: String(account?.["account"] ?? ""),
+    country: String(account?.["country"] ?? ""),
+    currency: String(account?.["currency"] ?? ""),
+    amount,
     status: "pending",
     created_at: new Date().toISOString(),
   });

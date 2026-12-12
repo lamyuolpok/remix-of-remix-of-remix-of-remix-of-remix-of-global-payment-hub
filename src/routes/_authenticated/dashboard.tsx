@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import {
   Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, LayoutGrid, Wallet, ArrowLeftRight, Globe2, Zap, CreditCard, Code2, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, FolderOpen, Link2,
 } from "lucide-react";
-import { PawaPayMoney, Settlement } from "@/components/pawapay-payments";
+import { PawaPayMoney, Settlement, WithdrawMoney } from "@/components/pawapay-payments";
 import { useBalanceCurrencies, usePawaPay } from "@/lib/use-pawapay";
 import { ContentLibrary, PaymentLinks } from "@/components/sell";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
@@ -805,7 +805,7 @@ const txSchema = z.object({
 
 const METHOD_ICON = { mobile: Smartphone, bank: Landmark, card: CreditCard, other: Wallet } as const;
 function MoveMoney(props: { kind: "payin" | "payout" | "withdraw"; country: string; verified: boolean }) {
-  return <PawaPayMoney {...props} />;
+  return props.kind === "withdraw" ? <WithdrawMoney country={props.country} verified={props.verified} /> : <PawaPayMoney {...props} />;
 }
 
 function Locked({ what }: { what: string }) {

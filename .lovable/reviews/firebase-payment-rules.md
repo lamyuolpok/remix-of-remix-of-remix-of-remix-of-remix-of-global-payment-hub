@@ -29,6 +29,16 @@ service cloud.firestore {
         && request.resource.data.currency.matches('^[A-Z]{3}$')
         && request.resource.data.country.matches('^[A-Z]{3}$');
     }
+    function bankWithdrawal(id) {
+      return pending(id)
+        && request.resource.data.keys().hasOnly(['id', 'user_id', 'method', 'settlement_id', 'bank', 'account', 'country', 'currency', 'amount', 'status', 'created_at'])
+        && request.resource.data.method == 'bank'
+        && request.resource.data.amount is string
+        && request.resource.data.amount.matches('^[0-9]{1,18}([.][0-9]{1,2})?$')
+        && request.resource.data.currency.matches('^[A-Z]{3}$')
+        && request.resource.data.settlement_id is string
+        && get(/databases/$(database)/documents/settlement_requests/$(request.resource.data.settlement_id)).data.user_id == request.auth.uid;
+    }
     function verified() {
       return signedIn() && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.verification_status == 'verified';
     }
@@ -51,7 +61,7 @@ service cloud.firestore {
     match /withdrawal_requests/{id} {
       allow get: if signedIn() && (!exists(/databases/$(database)/documents/withdrawal_requests/$(id)) || owns('user_id'));
       allow list: if owns('user_id');
-      allow create: if mobileRequest(id) && verified();
+      allow create: if (mobileRequest(id) || bankWithdrawal(id)) && verified();
       allow update, delete: if false;
     }
     match /settlement_requests/{id} {
