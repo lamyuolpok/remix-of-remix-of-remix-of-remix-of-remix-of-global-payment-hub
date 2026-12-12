@@ -1,11 +1,11 @@
 {
-  "version": 1,
   "asset_id": "e8e0fd5b-8635-4bfd-b01f-632d5d840818",
-  "project_id": "d280709c-9a97-4966-a33b-f04a656df7d9",
-  "url": "/__l5e/assets-v1/e8e0fd5b-8635-4bfd-b01f-632d5d840818/airtel.png",
-  "r2_key": "a/v1/d280709c-9a97-4966-a33b-f04a656df7d9/e8e0fd5b-8635-4bfd-b01f-632d5d840818/airtel.png",
-  "original_filename": "airtel.png",
-  "size": 9315,
   "content_type": "image/png",
-  "created_at": "2026-12-12T13:20:24Z"
+  "created_at": "2026-12-12T13:20:24Z",
+  "original_filename": "airtel.png",
+  "project_id": "c248c2e4-486d-4523-aefc-79ce6e7ef504",
+  "r2_key": "a/v1/c248c2e4-486d-4523-aefc-79ce6e7ef504/e8e0fd5b-8635-4bfd-b01f-632d5d840818/airtel.png",
+  "size": 9315,
+  "url": "/__l5e/assets-v1/e8e0fd5b-8635-4bfd-b01f-632d5d840818/airtel.png",
+  "version": 1
 }
