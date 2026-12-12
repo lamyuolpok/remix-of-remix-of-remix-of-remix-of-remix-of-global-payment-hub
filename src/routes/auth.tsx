@@ -3,7 +3,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { ArrowLeft, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/mock-db";
 import { COUNTRIES } from "@/lib/payments";
 import { toE164 } from "@/lib/phone";
 import { PhoneInput } from "@/components/phone-input";

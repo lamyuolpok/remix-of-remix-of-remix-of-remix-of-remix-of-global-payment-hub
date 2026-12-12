@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useServerFn } from "@tanstack/react-start";
 import { Smartphone, Landmark, CreditCard, Wallet, ShieldCheck, Lock, CheckCircle2, Download, FileText, Folder, BadgeCheck } from "lucide-react";
-import { getPayLink, payLink } from "@/lib/paylinks.functions";
+import { getPayLink, payLink } from "@/lib/paylinks";
 import { fmt, methodType } from "@/lib/payments";
 
 export const Route = createFileRoute("/pay/$slug")({
-  loader: ({ params }) => getPayLink({ data: { slug: params.slug } }),
+  // Links live in this browser's mock storage, so the page loads in the browser.
+  ssr: false,
+  loader: ({ params }) => getPayLink(params.slug),
   head: ({ loaderData }) => {
     const t = loaderData ? `Pay ${loaderData.business} — ${loaderData.title}` : "Payment link unavailable — Livra Payment";
     const d = loaderData ? `Pay ${fmt(loaderData.amount, loaderData.currency)} securely to ${loaderData.business} with Livra Payment.` : "This Livra Payment link is not available.";
@@ -20,7 +21,6 @@ const ICON = { mobile: Smartphone, bank: Landmark, card: CreditCard, other: Wall
 function PayPage() {
   const link = Route.useLoaderData();
   const { slug } = Route.useParams();
-  const pay = useServerFn(payLink);
   const [method, setMethod] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -40,7 +40,7 @@ function PayPage() {
     if (!method) { setErr("Choose how you want to pay"); return; }
     if (type === "card" && !/^\d{4}$/.test(f["account"] ?? "")) { setErr("Enter only the last 4 digits of your card"); return; }
     setErr(""); setBusy(true);
-    try { setDone(await pay({ data: { slug, method, name: f["name"] ?? "", email: f["email"] ?? "", account: f["account"] ?? "" } })); }
+    try { setDone(await payLink({ slug, method, name: f["name"] ?? "", email: f["email"] ?? "", account: f["account"] ?? "" })); }
     catch (x) { setErr(x instanceof Error ? x.message : "Payment failed"); }
     finally { setBusy(false); }
   }
