@@ -34,11 +34,11 @@
 - [x] Owner published the updated Firebase payment rules.
 
 # pawaPay deposits, withdrawals and settlements
-- [ ] Review all pawaPay documentation and account-enabled countries/providers.
-- [ ] Connect production pawaPay securely and check configuration without moving money.
-- [ ] Integrate mobile deposits with confirmed provider status, never client-created credit.
-- [ ] Save manual mobile withdrawal requests and Settlement bank details for future admin review.
-- [ ] Restrict balance currency choices to enabled currencies plus USD/EUR/GBP.
-- [ ] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
-- [ ] Resume and finish the remixed payment screens, safety tests and signed-in verification.
-- [ ] Restore pawaPay in the latest remixed workspace and verify the linked connection.
+- [x] Review all pawaPay documentation and account-enabled countries/providers.
+- [x] Connect production pawaPay securely and check configuration without moving money.
+- [x] Integrate mobile deposits with confirmed provider status, never client-created credit.
+- [x] Save manual mobile withdrawal requests and Settlement bank details for future admin review.
+- [x] Restrict balance currency choices to enabled currencies plus USD/EUR/GBP.
+- [x] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
+- [x] Resume and finish the remixed payment screens, safety tests and signed-in verification.
+- [x] Restore pawaPay in the latest remixed workspace and verify the linked connection.
