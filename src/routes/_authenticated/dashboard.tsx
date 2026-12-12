@@ -190,7 +190,7 @@ function Dashboard() {
     <div className="min-h-screen bg-muted font-sans">
       <div className="flex min-h-screen w-full">
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-card p-4 md:flex">
-          <Logo className="px-2" />
+          <Logo className="w-full px-2 [&_img]:min-w-0 [&_img]:max-w-full" />
           <p className="mt-6 px-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Menu</p>
           <nav className="mt-2 space-y-0.5">
             {TABS.map((t) => (
