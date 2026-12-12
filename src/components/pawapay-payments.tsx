@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, Landmark, RefreshCw, Smartphone } from "lucide-react";
+import { ArrowRight, Landmark, RefreshCw, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,62 +29,103 @@ import {
   createWithdrawalRequest,
 } from "@/lib/pawapay.functions";
 
+const card = "rounded-[8px] bg-card p-5";
 const field =
-  "h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
+  "w-full min-w-0 rounded-[6px] border border-input bg-card px-3 py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-ring";
+const step = "mb-2 flex items-center gap-2 text-sm font-semibold";
+const num =
+  "grid h-5 w-5 shrink-0 place-items-center rounded-full bg-secondary text-[11px] font-semibold text-primary";
+const submit =
+  "w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60";
+const note = "flex items-center justify-between gap-3 rounded-[6px] bg-muted px-3 py-2.5 text-sm";
+
 function Choice({
   label,
   value,
   options,
   onChange,
+  className = "w-full",
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: { value: string; label: string; hint?: string }[];
   onChange: (v: string) => void;
+  className?: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1.5">
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={label} className="h-11 min-w-0">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label={label}
+        className={`h-10 min-w-0 gap-2 rounded-[6px] border-input bg-card px-3 text-sm font-medium text-foreground shadow-none transition-colors hover:bg-muted focus:ring-2 focus:ring-ring [&_[data-hint]]:hidden ${className}`}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent className="max-h-72 rounded-[8px] border-border p-1 shadow-soft">
+        {options.map((o) => (
+          <SelectItem
+            key={o.value}
+            value={o.value}
+            textValue={o.label}
+            className="cursor-pointer rounded-[6px] py-2 pl-2.5 pr-8 text-sm focus:bg-secondary focus:text-foreground"
+          >
+            <span className="font-medium">{o.label}</span>
+            {o.hint && (
+              <span data-hint className="ml-2 text-xs text-muted-foreground">
+                {o.hint}
+              </span>
+            )}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 function InputField({
   label,
   name,
   optional = false,
+  className = "",
   ...props
 }: {
   label: string;
   name: string;
   optional?: boolean;
 } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const text = optional ? `${label} (optional)` : label;
   return (
-    <div className="min-w-0 space-y-1.5">
-      <label htmlFor={name} className="text-xs font-medium text-muted-foreground">
-        {label}
-        {optional ? " (optional)" : ""}
-      </label>
-      <input {...props} id={name} name={name} required={!optional} className={field} />
-    </div>
+    <input
+      placeholder={text}
+      {...props}
+      id={name}
+      name={name}
+      aria-label={text}
+      required={!optional}
+      className={`${field} ${className}`}
+    />
+  );
+}
+function Status({ status }: { status: string }) {
+  const s = status.toLowerCase();
+  const tone = ["completed", "approved"].includes(s)
+    ? "bg-success/10 text-success"
+    : ["failed", "rejected"].includes(s)
+      ? "bg-destructive/10 text-destructive"
+      : "bg-secondary text-primary";
+  return (
+    <span
+      className={`inline-flex whitespace-nowrap rounded-[6px] px-2 py-1 text-xs font-medium capitalize ${tone}`}
+    >
+      {s}
+    </span>
   );
 }
 function RequestHistory({
   table,
+  title,
   onCheck,
 }: {
   table: "deposit_requests" | "withdrawal_requests" | "settlement_requests";
+  title: string;
   onCheck?: (id: string) => void;
 }) {
   const q = useQuery({
@@ -93,13 +134,15 @@ function RequestHistory({
     retry: false,
   });
   const [selected, setSelected] = useState<PaymentRequest | null>(null);
+  const bank = table === "settlement_requests";
   return (
-    <section className="min-w-0 border-t border-border pt-5 lg:border-t-0 lg:border-l lg:pl-6">
+    <div className={card + " min-w-0"}>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-semibold">Request history</h2>
+        <h2 className="font-semibold">{title}</h2>
         <Button
           variant="ghost"
           size="icon"
+          className="h-8 w-8"
           aria-label="Refresh history"
           title="Refresh history"
           onClick={() => void q.refetch()}
@@ -108,47 +151,77 @@ function RequestHistory({
         </Button>
       </div>
       {q.isPending ? (
-        <p role="status" className="py-6 text-sm text-muted-foreground">
-          Loading requests…
+        <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+          Loading…
         </p>
       ) : q.isError ? (
-        <p role="alert" className="py-6 text-sm text-destructive">
-          Could not load requests. Check Firebase permissions and try Refresh history.
+        <p role="alert" className="py-8 text-center text-sm text-destructive">
+          Could not load the history. Try Refresh history.
         </p>
       ) : !q.data.length ? (
-        <p className="py-6 text-sm text-muted-foreground">No requests yet.</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {bank ? "No bank details submitted yet." : "No transactions yet."}
+        </p>
       ) : (
-        <ul className="divide-y divide-border">
-          {q.data.map((r) => (
-            <li key={r.id} className="min-w-0 py-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  variant="link"
-                  className="h-auto max-w-full truncate p-0 text-left"
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="px-2 py-3">{bank ? "Bank" : "Price"}</th>
+                <th className="px-2">ID</th>
+                <th className="px-2">{bank ? "Account" : "Customer"}</th>
+                <th className="px-2">Date</th>
+                <th className="px-2">Status</th>
+                <th className="relative w-10">
+                  <span className="sr-only">Details</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {q.data.map((r) => (
+                <tr
+                  key={r.id}
                   onClick={() => setSelected(r)}
+                  className="cursor-pointer border-t border-border transition-colors hover:bg-muted/70"
                 >
-                  {r.bank ?? r.provider ?? "Request"}
-                  {r.amount ? ` · ${r.amount} ${r.currency}` : ` · ${r.currency}`}
-                </Button>
-                <span className="rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground">
-                  {table === "deposit_requests"
-                    ? "Awaiting reconciliation"
-                    : "Pending admin review"}
-                </span>
-              </div>
-              <p className="mt-2 break-all font-mono text-xs text-muted-foreground">{r.id}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {new Date(r.created_at).toLocaleString()}
-              </p>
-              {onCheck && (
-                <Button variant="outline" size="sm" className="mt-3" onClick={() => onCheck(r.id)}>
-                  <RefreshCw className="size-3.5" />
-                  Check status
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+                  <td
+                    className={`whitespace-nowrap px-2 py-3 font-medium ${table === "deposit_requests" ? "text-success" : ""}`}
+                  >
+                    {bank
+                      ? (r.bank ?? "—")
+                      : `${table === "deposit_requests" ? "+" : "−"}${r.amount ?? ""} ${r.currency}`}
+                  </td>
+                  <td className="px-2 font-mono text-xs">
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto max-w-40 justify-start truncate p-0 font-mono text-xs"
+                      aria-label={`View request ${r.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelected(r);
+                      }}
+                    >
+                      {r.id}
+                    </Button>
+                  </td>
+                  <td className="max-w-48 truncate px-2">
+                    {bank ? `${r.account ?? "—"} · ${r.currency}` : (r.phone ?? "—")}
+                  </td>
+                  <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">
+                    {new Date(r.created_at).toLocaleDateString()}
+                  </td>
+                  <td className="px-2">
+                    <Status status={r.status} />
+                  </td>
+                  <td>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <Dialog
         open={!!selected}
@@ -156,28 +229,53 @@ function RequestHistory({
           if (!o) setSelected(null);
         }}
       >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
+        <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-[8px] sm:rounded-[8px]">
           <DialogHeader>
-            <DialogTitle>Request details</DialogTitle>
+            <DialogTitle>{bank ? "Bank details" : "Transaction details"}</DialogTitle>
             <DialogDescription>
-              Submitted information · no automatic wallet credit or payout
+              {bank ? "Submitted for admin review" : "Payment record"}
             </DialogDescription>
           </DialogHeader>
           {selected && (
-            <dl className="space-y-3 text-sm">
-              {Object.entries(selected)
-                .filter(([k]) => k !== "user_id")
-                .map(([k, v]) => (
-                  <div key={k} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
-                    <dt className="capitalize text-muted-foreground">{k.replaceAll("_", " ")}</dt>
-                    <dd className="break-words">{String(v)}</dd>
-                  </div>
-                ))}
-            </dl>
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
+                <p className="text-2xl font-semibold">
+                  {selected.amount ? `${selected.amount} ${selected.currency}` : selected.currency}
+                </p>
+                <Status status={selected.status} />
+              </div>
+              <dl className="space-y-4 text-sm">
+                {Object.entries(selected)
+                  .filter(([k]) => !["user_id", "amount", "status"].includes(k))
+                  .map(([k, v]) => (
+                    <div key={k} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
+                      <dt className="capitalize text-muted-foreground">
+                        {k === "id" ? "ID" : k.replaceAll("_", " ")}
+                      </dt>
+                      <dd className="break-words">
+                        {k === "created_at" ? new Date(String(v)).toLocaleString() : String(v)}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+              {onCheck && (
+                <Button
+                  variant="outline"
+                  className="rounded-[6px]"
+                  onClick={() => {
+                    onCheck(selected.id);
+                    setSelected(null);
+                  }}
+                >
+                  <RefreshCw className="size-3.5" />
+                  Check status
+                </Button>
+              )}
+            </>
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </div>
   );
 }
 export function PawaPayMoney({
@@ -231,6 +329,7 @@ export function PawaPayMoney({
     preAuthorisationCode?: string;
   } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [needVerify, setNeedVerify] = useState(false);
   const [activeId, setActiveId] = useState("");
   const [result, setResult] = useState("");
   const qc = useQueryClient();
@@ -274,52 +373,54 @@ export function PawaPayMoney({
     ["COMPLETED", "FAILED"].includes(status.data?.status ?? "") || result === "REJECTED";
   const busyRequest = !!draft && (mutation.isPending || !!activeId || !!result);
   const title = deposit ? "Deposit money" : "Withdraw money";
+  const label = deposit ? "Deposit" : "Withdrawal";
   return (
-    <div className="grid min-w-0 gap-8 lg:grid-cols-2">
-      <section className="min-w-0">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          {deposit ? (
-            <ArrowDownLeft className="size-5 text-primary" />
-          ) : (
-            <Smartphone className="size-5 text-primary" />
-          )}
-          {title}
-        </h2>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className={card + " min-w-0"}>
+        <h2 className="font-semibold">{title}</h2>
         {config.isPending ? (
-          <p role="status" className="py-8 text-sm text-muted-foreground">
+          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
             Loading payment methods…
           </p>
         ) : config.isError ? (
           <div role="alert" className="py-6">
             <p className="text-sm text-destructive">Payment methods could not be loaded.</p>
-            <Button variant="outline" className="mt-3" onClick={() => void config.refetch()}>
+            <Button
+              variant="outline"
+              className="mt-3 rounded-[6px]"
+              onClick={() => void config.refetch()}
+            >
               <RefreshCw />
               Try again
             </Button>
           </div>
         ) : !all.length ? (
-          <div className="space-y-4 py-6">
-            <p className="text-sm text-muted-foreground">
-              {deposit
-                ? "No deposit providers are enabled on this pawaPay account."
-                : "Mobile-money withdrawals are not enabled on this pawaPay account."}
-            </p>
+          <div className="mt-5 space-y-4">
+            <div className={note}>
+              <span className="text-muted-foreground">
+                {deposit
+                  ? "No deposit networks are available right now."
+                  : "Mobile money withdrawals are not available yet."}
+              </span>
+            </div>
             {!deposit && (
-              <Button asChild variant="outline">
-                <Link to="/dashboard" search={{ tab: "settlement" }}>
-                  <Landmark />
-                  Settlement bank details
-                </Link>
-              </Button>
+              <Link
+                to="/dashboard"
+                search={{ tab: "settlement" }}
+                className={submit + " flex items-center justify-center gap-2"}
+              >
+                <Landmark className="h-4 w-4" />
+                Add settlement bank details
+              </Link>
             )}
           </div>
         ) : (
           <form
-            className="mt-6 space-y-5"
+            className="mt-5"
             onSubmit={(e) => {
               e.preventDefault();
               if (!deposit && !verified) {
-                toast.error("Verify your business before submitting a withdrawal.");
+                setNeedVerify(true);
                 return;
               }
               const fd = new FormData(e.currentTarget);
@@ -343,104 +444,139 @@ export function PawaPayMoney({
             }}
           >
             <fieldset disabled={busyRequest} className="min-w-0 space-y-5 disabled:opacity-70">
-              <Choice
-                label="Country"
-                value={selectedCountry}
-                options={countries}
-                onChange={setCc}
-              />
               <div>
-                <p className="mb-2 text-xs font-medium text-muted-foreground">Mobile network</p>
+                <p className={step}>
+                  <span className={num}>1</span>Country
+                </p>
+                <Choice
+                  label="Country"
+                  value={selectedCountry}
+                  options={countries}
+                  onChange={setCc}
+                />
+              </div>
+              <div>
+                <p className={step}>
+                  <span className={num}>2</span>Method
+                </p>
                 <div
                   role="radiogroup"
-                  aria-label="Mobile network"
+                  aria-label="Method"
                   className="grid grid-cols-2 gap-2 sm:grid-cols-3"
                 >
-                  {[...new Map(local.map((o) => [o.provider, o])).values()].map((o) => (
-                    <Button
-                      key={o.provider}
-                      type="button"
-                      role="radio"
-                      aria-checked={provider === o.provider}
-                      variant="outline"
-                      disabled={o.status === "CLOSED"}
-                      onClick={() => setPicked(o.provider)}
-                      className={`h-24 min-w-0 flex-col gap-2 p-3 ${provider === o.provider ? "border-primary bg-secondary" : ""}`}
-                    >
-                      {o.logo ? (
-                        <img
-                          src={o.logo}
-                          alt=""
-                          width={72}
-                          height={32}
-                          className="h-8 w-18 object-contain"
-                        />
-                      ) : (
-                        <Smartphone className="size-6" />
-                      )}
-                      <span className="max-w-full truncate text-xs">{o.name}</span>
-                    </Button>
-                  ))}
+                  {[...new Map(local.map((o) => [o.provider, o])).values()].map((o) => {
+                    const on = provider === o.provider;
+                    return (
+                      <button
+                        key={o.provider}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        disabled={o.status === "CLOSED"}
+                        onClick={() => setPicked(o.provider)}
+                        className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors disabled:opacity-50 ${on ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
+                      >
+                        {o.logo ? (
+                          <img
+                            src={o.logo}
+                            alt=""
+                            width={56}
+                            height={24}
+                            className="h-9 w-20 object-contain object-left"
+                          />
+                        ) : (
+                          <Smartphone
+                            className={`h-4 w-4 ${on ? "text-primary" : "text-muted-foreground"}`}
+                          />
+                        )}
+                        <span className="w-full truncate text-xs font-semibold">{o.name}</span>
+                        <span className="w-full truncate text-[11px] text-muted-foreground">
+                          {o.status === "CLOSED" ? "Unavailable" : "Mobile money"}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <InputField
-                  name="amount"
-                  label="Amount"
-                  inputMode="decimal"
-                  placeholder="0"
-                  maxLength={23}
-                />
-                <Choice label="Currency" value={currency} options={currencies} onChange={setCur} />
+              <div>
+                <p className={step}>
+                  <span className={num}>3</span>Amount
+                </p>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <InputField
+                    name="amount"
+                    label="Amount"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    maxLength={23}
+                  />
+                  {currencies.length > 1 ? (
+                    <Choice
+                      label="Currency"
+                      value={currency}
+                      options={currencies}
+                      onChange={setCur}
+                      className="h-full w-24"
+                    />
+                  ) : (
+                    <span className="grid place-items-center rounded-[6px] bg-secondary px-3 text-sm font-medium">
+                      {currency}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  {option?.min}–{option?.max} {currency} ·{" "}
+                  {option?.decimals
+                    ? `up to ${option.decimals} decimal places`
+                    : "whole amounts only"}
+                </p>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {option?.min}–{option?.max} {currency} ·{" "}
-                {option?.decimals
-                  ? `Up to ${option.decimals} decimal places`
-                  : "Whole amounts only"}
-              </p>
-              <InputField
-                name="phone"
-                label="Mobile number"
-                type="tel"
-                placeholder={`+${option?.prefix ?? ""}`}
-                maxLength={30}
-              />
-              {deposit && option?.authType === "PREAUTH" && (
-                <InputField
-                  name="otp"
-                  label="Pre-authorisation code"
-                  autoComplete="one-time-code"
-                  maxLength={36}
-                />
-              )}
-              {deposit && (
-                <p className="text-sm text-muted-foreground">
-                  Authorise the charge on your mobile wallet. Admin credits your balance after
-                  verifying the collected payment.
+              <div>
+                <p className={step}>
+                  <span className={num}>4</span>
+                  {option?.name ?? "Mobile money"} information
                 </p>
-              )}
-              {!deposit && (
-                <p className="text-sm text-muted-foreground">
-                  Admin reviews and processes your request. No money is sent automatically.
-                </p>
-              )}
-              <Button
+                <div className="grid gap-2">
+                  <InputField
+                    name="phone"
+                    label="Mobile number"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder={`+${option?.prefix ?? ""} mobile number`}
+                    maxLength={30}
+                  />
+                  {deposit && option?.authType === "PREAUTH" && (
+                    <InputField
+                      name="otp"
+                      label="Pre-authorisation code"
+                      autoComplete="one-time-code"
+                      maxLength={36}
+                    />
+                  )}
+                </div>
+              </div>
+              <div className={note}>
+                <span className="text-muted-foreground">
+                  {deposit ? "Arrives in your wallet" : "Arrives"}
+                </span>
+                <span className="text-right font-semibold">After admin review</span>
+              </div>
+              <button
                 type="submit"
-                className="w-full"
+                className={submit}
                 disabled={
                   mutation.isPending ||
                   config.data?.signedRequestsOnly ||
                   option?.status === "CLOSED"
                 }
               >
-                {deposit ? "Review deposit" : "Submit withdrawal request"}
-              </Button>
+                {deposit ? "Submit deposit" : "Submit withdrawal"}
+              </button>
             </fieldset>
           </form>
         )}
         {activeId && deposit && (
-          <div aria-live="polite" className="mt-6 space-y-3 border-t border-border pt-5">
+          <div aria-live="polite" className="mt-5 space-y-3 rounded-[6px] bg-muted p-3">
             <p className="font-semibold">
               Payment status: {status.data?.status ?? (result || "Checking…")}
             </p>
@@ -533,7 +669,11 @@ export function PawaPayMoney({
                 </p>
               </div>
             )}
-            <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+            <Button
+              className="rounded-[6px]"
+              onClick={() => mutation.mutate()}
+              disabled={mutation.isPending}
+            >
               {mutation.isPending
                 ? "Submitting…"
                 : deposit
@@ -542,8 +682,25 @@ export function PawaPayMoney({
             </Button>
           </DialogContent>
         </Dialog>
-      </section>
+        <Dialog open={needVerify} onOpenChange={setNeedVerify}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Verify your account to withdraw</DialogTitle>
+              <DialogDescription>
+                Withdrawals are available once your business is verified. Your request was not
+                submitted.
+              </DialogDescription>
+            </DialogHeader>
+            <Button asChild className="rounded-[6px]">
+              <Link to="/dashboard" search={{ tab: "settings", view: "verification" }}>
+                Verify account
+              </Link>
+            </Button>
+          </DialogContent>
+        </Dialog>
+      </div>
       <RequestHistory
+        title={`${label} history`}
         table={deposit ? "deposit_requests" : "withdrawal_requests"}
         {...(deposit
           ? {
@@ -593,32 +750,32 @@ export function Settlement() {
     },
   });
   return (
-    <div className="grid min-w-0 gap-8 lg:grid-cols-2">
-      <section className="min-w-0">
-        <h2 className="flex items-center gap-2 text-lg font-semibold">
-          <Landmark className="size-5 text-primary" />
-          Settlement bank details
-        </h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Submit your bank account for admin review. Settlement eligibility is confirmed before
-          processing; saving these details does not send money.
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className={card + " min-w-0"}>
+        <h2 className="font-semibold">Settlement bank details</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Add the bank account your money should be settled to. Saving it does not send money.
         </p>
         {config.isPending ? (
-          <p role="status" className="py-6 text-sm text-muted-foreground">
-            Loading settlement countries…
+          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
+            Loading…
           </p>
         ) : config.isError ? (
           <div className="py-6">
             <p role="alert" className="text-sm text-destructive">
-              Settlement configuration could not be loaded.
+              Settlement options could not be loaded.
             </p>
-            <Button variant="outline" onClick={() => void config.refetch()}>
+            <Button
+              variant="outline"
+              className="mt-3 rounded-[6px]"
+              onClick={() => void config.refetch()}
+            >
               Try again
             </Button>
           </div>
         ) : (
           <form
-            className="mt-6 space-y-4"
+            className="mt-5 space-y-5"
             onSubmit={(e) => {
               e.preventDefault();
               const fd = new FormData(e.currentTarget);
@@ -644,45 +801,93 @@ export function Settlement() {
               }
             }}
           >
-            <Choice
-              label="Account type"
-              value={type}
-              options={[
-                { value: "cross-border", label: "Cross-border" },
-                { value: "local", label: "Local" },
-              ]}
-              onChange={(v) => {
-                setType(v);
-                setId("");
-              }}
-            />
-            <div className="grid gap-4 sm:grid-cols-2">
-              {type === "local" ? (
+            <div>
+              <p className={step}>
+                <span className={num}>1</span>Account type
+              </p>
+              <div role="radiogroup" aria-label="Account type" className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["cross-border", "Cross-border", "USD, EUR or GBP"],
+                    ["local", "Local", "Bank in your country"],
+                  ] as const
+                ).map(([v, name, hint]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={type === v}
+                    onClick={() => {
+                      setType(v);
+                      setId("");
+                    }}
+                    className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors ${type === v ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
+                  >
+                    <Landmark
+                      className={`h-4 w-4 ${type === v ? "text-primary" : "text-muted-foreground"}`}
+                    />
+                    <span className="w-full truncate text-xs font-semibold">{name}</span>
+                    <span className="w-full truncate text-[11px] text-muted-foreground">
+                      {hint}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className={step}>
+                <span className={num}>2</span>Country and currency
+              </p>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                {type === "local" ? (
+                  <Choice
+                    label="Bank account country"
+                    value={localCountry}
+                    options={countries}
+                    onChange={setCountry}
+                  />
+                ) : (
+                  <InputField name="country" label="Bank account country" maxLength={80} />
+                )}
                 <Choice
-                  label="Bank account country"
-                  value={localCountry}
-                  options={countries}
-                  onChange={setCountry}
+                  label="Account currency"
+                  value={currency}
+                  options={currencies.map((c) => ({ value: c, label: c }))}
+                  onChange={setCur}
+                  className="h-full w-24"
                 />
-              ) : (
-                <InputField name="country" label="Bank account country" maxLength={80} />
-              )}
-              <Choice
-                label="Account currency"
-                value={currency}
-                options={currencies.map((c) => ({ value: c, label: c }))}
-                onChange={setCur}
-              />
+              </div>
             </div>
-            <InputField name="holder" label="Account holder name" maxLength={120} />
-            <InputField name="account" label="Account number or IBAN" maxLength={60} />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <InputField name="bank" label="Bank name" maxLength={120} />
-              <InputField name="swift" label="SWIFT / BIC" minLength={8} maxLength={11} />
+            <div>
+              <p className={step}>
+                <span className={num}>3</span>Bank account
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <InputField name="holder" label="Account holder name" maxLength={120} />
+                <InputField name="account" label="Account number or IBAN" maxLength={60} />
+                <InputField name="bank" label="Bank name" maxLength={120} />
+                <InputField name="swift" label="SWIFT / BIC" minLength={8} maxLength={11} />
+              </div>
             </div>
-            <InputField name="branch" label="Branch name" maxLength={120} />
-            <InputField name="branch_address" label="Branch address" maxLength={300} />
-            <InputField name="sort_code" label="Branch sort code" maxLength={30} optional />
+            <div>
+              <p className={step}>
+                <span className={num}>4</span>Branch
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <InputField name="branch" label="Branch name" maxLength={120} />
+                <InputField name="sort_code" label="Branch sort code" maxLength={30} optional />
+                <InputField
+                  name="branch_address"
+                  label="Branch address"
+                  maxLength={300}
+                  className="sm:col-span-2"
+                />
+              </div>
+            </div>
+            <div className={note}>
+              <span className="text-muted-foreground">Checked by</span>
+              <span className="font-semibold">Admin review</span>
+            </div>
             {notice && (
               <p role="status" className="text-sm text-success">
                 {notice}
@@ -693,13 +898,13 @@ export function Settlement() {
                 {failure}
               </p>
             )}
-            <Button type="submit" disabled={m.isPending || !currency} className="w-full">
+            <button type="submit" disabled={m.isPending || !currency} className={submit}>
               {m.isPending ? "Submitting…" : "Submit bank details"}
-            </Button>
+            </button>
           </form>
         )}
-      </section>
-      <RequestHistory table="settlement_requests" />
+      </div>
+      <RequestHistory title="Submitted bank details" table="settlement_requests" />
     </div>
   );
 }

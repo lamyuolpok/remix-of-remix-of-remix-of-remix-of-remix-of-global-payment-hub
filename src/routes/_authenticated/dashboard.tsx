@@ -158,7 +158,7 @@ function AddWallet() {
               add.mutate(c.data);
             }}>
               <div><label className="text-xs text-muted-foreground" htmlFor="w-currency">Currency</label>
-                <Pick id="w-currency" label="Currency" value={currency} onChange={setPicked} options={options.map(c => ({ value: c, label: c }))} className="mt-1 w-full" /></div>
+                <Pick id="w-currency" label="Currency" value={currency} onChange={setPicked} options={options.map((c) => CURRENCY_OPTIONS.find((o) => o.value === c) ?? { value: c, label: c })} className="mt-1 w-full" /></div>
               <Button type="submit" disabled={add.isPending} className="w-full rounded-[6px]">{add.isPending ? "Adding…" : "Add"}</Button>
             </form>
           )}
@@ -356,7 +356,20 @@ function Methods({ country }: { country: string }) {
   if (q.isError) return <div><p role="alert" className="text-sm text-destructive">Payment methods could not be loaded.</p><Button variant="outline" onClick={() => void q.refetch()}>Try again</Button></div>;
   const options = q.data?.deposits ?? [];
   const countries = [...new Map(options.map(o => [o.country, o.countryName])).entries()];
-  return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{countries.map(([code, name]) => <section key={code} className={card}><h2 className="font-semibold">{name}</h2><div className="mt-3 divide-y divide-border">{options.filter(o => o.country === code).map(o => <div key={o.provider + o.currency} className="flex items-center gap-3 py-3">{o.logo && <img src={o.logo} alt="" width={56} height={28} className="h-7 w-14 object-contain" />}<div className="min-w-0"><p className="text-sm font-medium">{o.name}</p><p className="text-xs text-muted-foreground">{o.currency} · Deposits · {o.status.toLowerCase()}</p></div></div>)}</div></section>)}</div>;
+  const mine = options.find((o) => o.country.startsWith(country.toUpperCase()))?.country;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {countries.map(([code, name]) => {
+        const list = options.filter((o) => o.country === code);
+        return (
+          <div key={code} className={`${card} ${code === mine ? "ring-2 ring-primary" : ""}`}>
+            <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{name}</h2><span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium">{[...new Set(list.map((o) => o.currency))].join(" · ")}</span></div>
+            <div className="mt-3 flex flex-wrap gap-1.5">{[...new Map(list.map((o) => [o.provider, o])).values()].map((o) => <span key={o.provider} className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs">{o.logo && <img src={o.logo} alt="" width={28} height={14} className="h-5 w-9 object-contain" />}{o.name}</span>)}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 const UTIL_VIEWS = [["overview", "Overview"], ["airtime", "Airtime"], ["prices", "Price list"], ["create", "Create bill"], ["history", "History"]] as const;
@@ -716,7 +729,7 @@ function Overview({ verified }: { verified: boolean }) {
             <div className="min-w-0">
               <p className="break-words text-3xl font-bold">{balances.some(([c, v]) => v !== 0 && c !== cur && (!RATES[c] || !RATES[cur])) ? "Conversion unavailable" : fmt(totalIn(balances, cur), cur)}</p>
             </div>
-            <Pick dark label="Display currency" value={cur} onChange={(v) => navigate({ to: ".", replace: true, search: (prev) => ({ ...prev, cur: v }) })} options={currencies.map(c => ({ value: c, label: c }))} className="w-24" />
+            <Pick dark label="Display currency" value={cur} onChange={(v) => navigate({ to: ".", replace: true, search: (prev) => ({ ...prev, cur: v }) })} options={currencies.map((c) => CURRENCY_OPTIONS.find((o) => o.value === c) ?? { value: c, label: c })} className="w-24" />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Link to="/dashboard" search={{ tab: "deposit" }} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-accent px-3 text-sm font-semibold text-accent-foreground"><Plus className="h-4 w-4" />Deposit</Link>
