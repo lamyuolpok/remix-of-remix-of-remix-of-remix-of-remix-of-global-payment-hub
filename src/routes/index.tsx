@@ -3,6 +3,7 @@ import {
   ArrowRight, Smartphone, CreditCard, Link2, Repeat, Send, Download, Globe2, ShieldCheck, Zap, Receipt, Wallet, Check,
 } from "lucide-react";
 import { COUNTRIES } from "@/lib/payments";
+import { Logo } from "@/components/logo";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -201,10 +202,3 @@ function Stat({ icon: Icon, label, value, note }: { icon: typeof Wallet; label: 
   );
 }
 
-export function Logo() {
-  return (
-    <Link to="/" className="flex items-center gap-2 font-bold tracking-tight">
-      <span className="grid h-8 w-8 place-items-center rounded-xl bg-primary text-primary-foreground">L</span> LIVRA PAYMENT
-    </Link>
-  );
-}

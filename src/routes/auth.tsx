@@ -7,6 +7,7 @@ import { supabase } from "@/lib/mock-db";
 import { COUNTRIES } from "@/lib/payments";
 import { toE164 } from "@/lib/phone";
 import { PhoneInput } from "@/components/phone-input";
+import { Logo } from "@/components/logo";
 
 export const Route = createFileRoute("/auth")({
   validateSearch: z.object({ mode: z.string().optional() }),
@@ -77,9 +78,7 @@ function AuthPage() {
             <span className={`${pill} -bottom-10 right-6 w-72 bg-primary-foreground/10`} />
             <span className={`${pill} -bottom-16 -right-20 w-72 bg-primary/60`} />
           </div>
-          <Link to="/" className="relative flex items-center gap-2 font-bold tracking-tight">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-accent-foreground">L</span> LIVRA PAYMENT
-          </Link>
+          <Logo framed className="relative" />
           <div className="relative flex flex-col items-center">
             <h2 className="max-w-xl text-3xl font-extrabold leading-tight sm:text-5xl xl:text-6xl">Manage all your online payment in one place</h2>
             <p className="mt-4 text-base font-semibold uppercase tracking-widest text-accent sm:text-xl">Trusted and secure</p>

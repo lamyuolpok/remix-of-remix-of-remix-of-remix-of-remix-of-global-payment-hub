@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Smartphone, Landmark, CreditCard, Wallet, ShieldCheck, Lock, CheckCircle2, Download, FileText, Folder, BadgeCheck } from "lucide-react";
 import { getPayLink, payLink } from "@/lib/paylinks";
 import { fmt, methodType } from "@/lib/payments";
+import { Logo } from "@/components/logo";
 
 export const Route = createFileRoute("/pay/$slug")({
   // Links live in this browser's mock storage, so the page loads in the browser.
@@ -49,7 +50,7 @@ function PayPage() {
     <main className="min-h-screen bg-background">
       <div className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10 lg:py-12">
         <section className="relative overflow-hidden rounded-3xl bg-auth-panel p-6 text-primary-foreground sm:p-10">
-          <div className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-[6px] bg-accent text-accent-foreground">L</span>LIVRA PAYMENT</div>
+          <Logo framed />
           <p className="mt-10 text-sm uppercase tracking-widest opacity-80">You are paying</p>
           <h1 className="mt-2 flex items-center gap-2 text-2xl font-bold sm:text-3xl">{link.business}{link.verified && <BadgeCheck className="h-6 w-6 text-accent" aria-label="Verified business" />}</h1>
           <div className="mt-8 rounded-2xl bg-background/10 p-5 backdrop-blur">

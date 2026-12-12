@@ -10,6 +10,7 @@ import { ContentLibrary, PaymentLinks } from "@/components/sell";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
 import { PhoneInput } from "@/components/phone-input";
+import { Logo } from "@/components/logo";
 import { toE164 } from "@/lib/phone";
 import { supabase } from "@/lib/mock-db";
 import { CARD_TEMPLATES, cardBackground, cardFunds, fundedWallets } from "@/lib/cards";
@@ -189,7 +190,7 @@ function Dashboard() {
     <div className="min-h-screen bg-muted font-sans">
       <div className="flex min-h-screen w-full">
         <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-border bg-card p-4 md:flex">
-          <Link to="/" className="flex items-center gap-2 px-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-[6px] bg-primary text-primary-foreground">L</span> LIVRA PAYMENT</Link>
+          <Logo className="px-2" />
           <p className="mt-6 px-3 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Menu</p>
           <nav className="mt-2 space-y-0.5">
             {TABS.map((t) => (

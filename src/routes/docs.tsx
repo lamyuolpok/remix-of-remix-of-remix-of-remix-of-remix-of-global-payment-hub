@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { WEBHOOK_EVENTS } from "@/lib/account";
+import { Logo } from "@/components/logo";
 
 export const Route = createFileRoute("/docs")({
   head: () => ({ meta: [
@@ -50,7 +51,7 @@ function Docs() {
     <div className="min-h-screen bg-muted font-sans">
       <header className="border-b border-border bg-card">
         <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-4 sm:px-6">
-          <Link to="/" className="flex min-w-0 items-center gap-2 font-bold"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-[6px] bg-primary text-primary-foreground">L</span><span className="truncate">LIVRA PAYMENT <span className="font-normal text-muted-foreground">Docs</span></span></Link>
+          <Logo suffix="Docs" />
           <Link to="/dashboard" search={{ tab: "developer" }} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Dashboard</Link>
         </div>
       </header>
