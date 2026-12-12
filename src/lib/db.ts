@@ -33,6 +33,12 @@ async function currentUser(): Promise<User | null> {
   return auth.currentUser;
 }
 
+/** Used only to attach the Firebase session to authenticated server calls. */
+export async function firebaseIdToken(): Promise<string | null> {
+  const user = await currentUser();
+  return user ? user.getIdToken() : null;
+}
+
 const err = (message: string) => ({ message, code: "firebase", details: "", hint: "", name: "FirebaseError" });
 const friendly = (e: unknown) => {
   const code = (e as { code?: string })?.code ?? "";

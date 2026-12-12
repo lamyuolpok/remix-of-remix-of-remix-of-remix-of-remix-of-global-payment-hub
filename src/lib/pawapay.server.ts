@@ -65,7 +65,7 @@ export async function depositStatus(session: Session, id: string) {
   if (response["status"] === "NOT_FOUND") return { id, status: "NOT_FOUND", failureCode: "" };
   const value = data ?? response;
   const payer = value["payer"] as { accountDetails?: { phoneNumber?: string; provider?: string } } | undefined;
-  const valid = Number(value["amount"]) === Number(request["amount"]) && value["currency"] === request["currency"] && payer?.accountDetails?.phoneNumber === request["phone"] && payer.accountDetails.provider === request["provider"];
+  const valid = Number(value["amount"]) === Number(request["amount"]) && value["currency"] === request["currency"] && payer?.accountDetails?.phoneNumber === request["phone"] && payer?.accountDetails?.provider === request["provider"];
   if (!valid) throw new Error("The provider payment does not match this request. Admin reconciliation is required.");
   const failure = value["failureReason"] as { failureCode?: string } | undefined;
   return { id, status: String(value["status"] ?? "UNKNOWN"), failureCode: failure?.failureCode ?? "" };
