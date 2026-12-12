@@ -4,11 +4,12 @@ import { useMemo, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import {
-  Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, LayoutGrid, Wallet, ArrowLeftRight, Globe2, Zap, CreditCard, Code2, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, FolderOpen, Link2,
+  Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Wallet, Zap, CreditCard, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, 
 } from "lucide-react";
 import { PawaPayMoney, Settlement, WithdrawMoney } from "@/components/pawapay-payments";
 import { useBalanceCurrencies, usePawaPay } from "@/lib/use-pawapay";
 import { ContentLibrary, PaymentLinks } from "@/components/sell";
+import { SIDEBAR_ICONS } from "@/components/sidebar-icons";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
 import { PhoneInput } from "@/components/phone-input";
@@ -37,19 +38,19 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 });
 
 const TABS = [
-  { id: "overview", label: "Overview", icon: LayoutGrid },
-  { id: "deposit", label: "Deposit", icon: ArrowDownLeft },
-  { id: "withdraw", label: "Withdraw", icon: ArrowUpRight },
-  { id: "settlement", label: "Settlement", icon: Landmark },
-  { id: "balance", label: "Balance", icon: Wallet },
-  { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
-  { id: "methods", label: "Payment methods", icon: Globe2 },
-  { id: "utilities", label: "Utilities", icon: Zap },
-  { id: "cards", label: "Virtual cards", icon: CreditCard },
-  { id: "content", label: "Content", icon: FolderOpen },
-  { id: "links", label: "Payment links", icon: Link2 },
-  { id: "developer", label: "Developer", icon: Code2 },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "overview", label: "Overview", icon: SIDEBAR_ICONS.overview },
+  { id: "deposit", label: "Deposit", icon: SIDEBAR_ICONS.deposit },
+  { id: "withdraw", label: "Withdraw", icon: SIDEBAR_ICONS.withdraw },
+  { id: "balance", label: "Balance", icon: SIDEBAR_ICONS.balance },
+  { id: "transactions", label: "Transactions", icon: SIDEBAR_ICONS.transactions },
+  { id: "methods", label: "Payment methods", icon: SIDEBAR_ICONS.methods },
+  { id: "utilities", label: "Utilities", icon: SIDEBAR_ICONS.utilities },
+  { id: "cards", label: "Virtual cards", icon: SIDEBAR_ICONS.cards },
+  { id: "content", label: "Content", icon: SIDEBAR_ICONS.content },
+  { id: "links", label: "Payment links", icon: SIDEBAR_ICONS.links },
+  { id: "settlement", label: "Settlement", icon: SIDEBAR_ICONS.settlement },
+  { id: "developer", label: "Developer", icon: SIDEBAR_ICONS.developer },
+  { id: "settings", label: "Settings", icon: SIDEBAR_ICONS.settings },
 ] as const;
 // Old links (?tab=payin etc.) map onto the new sections.
 const LEGACY: Record<string, [string, string?]> = { payin: ["deposit"], payout: ["balance", "send"], exchange: ["balance", "exchange"], verify: ["settings"] };
@@ -203,7 +204,7 @@ function Dashboard() {
               <div key={t.id}>
               <Link to="/dashboard" search={{ tab: t.id }}
                 className={`flex items-center gap-2.5 rounded-[6px] px-3 py-2 text-sm ${tab === t.id ? "bg-primary text-primary-foreground" : "text-secondary-foreground hover:bg-secondary"}`}>
-                <t.icon className="h-4 w-4" />{t.label}
+                <t.icon className="h-5 w-5 shrink-0" />{t.label}
               </Link>
               {t.id === "cards" && tab === "cards" && (
                 <div className="ml-5 mt-0.5 space-y-0.5 border-l border-border pl-2">
