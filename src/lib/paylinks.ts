@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mockAdmin } from "@/lib/mock-db";
+import { publicDb } from "@/lib/db";
 import { linkMethods, unlockedFiles } from "@/lib/payments";
 
 type Link = { id: string; title: string; description: string | null; amount: number; currency: string; methods: string[]; content_id: string | null; user_id: string; active: boolean; slug: string };
@@ -7,11 +7,11 @@ type Owner = { business_name: string | null; full_name: string | null; country: 
 type Item = { id: string; parent_id: string | null; kind: string; name: string; mime: string | null; size: number | null; storage_path: string | null; user_id: string };
 
 async function find(slug: string) {
-  const { data } = await mockAdmin.from("payment_links").select("*").eq("slug", slug).maybeSingle();
+  const { data } = await publicDb.from("payment_links").select("*").eq("slug", slug).maybeSingle();
   return data as Link | null;
 }
 async function items(userId: string) {
-  const { data } = await mockAdmin.from("content_items").select("*").eq("user_id", userId);
+  const { data } = await publicDb.from("content_items").select("*").eq("user_id", userId);
   return (data ?? []) as Item[];
 }
 
@@ -20,7 +20,7 @@ export async function getPayLink(slug: string) {
   if (!/^[a-z0-9]{4,32}$/.test(slug)) return null;
   const link = await find(slug);
   if (!link || !link.active) return null;
-  const { data } = await mockAdmin.from("profiles").select("*").eq("id", link.user_id).maybeSingle();
+  const { data } = await publicDb.from("profiles").select("*").eq("id", link.user_id).maybeSingle();
   const owner = data as Owner | null;
   let content: { name: string; kind: string; files: { name: string; mime: string | null; size: number | null }[] } | null = null;
   if (link.content_id) {
@@ -48,13 +48,13 @@ export async function payLink(input: z.input<typeof paySchema>) {
   if (!linkMethods(link.methods).includes(data.method)) throw new Error("This payment method is not accepted here");
   const counterparty = [data.name, data.email, data.account].filter(Boolean).join(" · ");
   const reference = "TX" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
-  const { error } = await mockAdmin.from("transactions").insert({ user_id: link.user_id, kind: "payin", method: data.method, amount: link.amount, currency: link.currency, counterparty, card_id: null, status: "successful", reference });
+  const { error } = await publicDb.from("transactions").insert({ user_id: link.user_id, kind: "payin", method: data.method, amount: link.amount, currency: link.currency, counterparty, card_id: null, status: "successful", reference });
   if (error) throw new Error("Payment could not be recorded");
   const files: { name: string; url: string }[] = [];
   if (link.content_id) {
     for (const f of unlockedFiles(await items(link.user_id), link.content_id)) {
       if (!f.storage_path) continue;
-      const { data: s } = await mockAdmin.storage.from("content").createSignedUrl(f.storage_path);
+      const { data: s } = await publicDb.storage.from("content").createSignedUrl(f.storage_path);
       if (s) files.push({ name: f.name, url: s.signedUrl });
     }
   }

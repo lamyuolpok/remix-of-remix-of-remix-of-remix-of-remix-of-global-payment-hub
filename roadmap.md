@@ -31,3 +31,4 @@
 - [x] Full-screen layout with a curved graphic box.
 - [x] Sign-up phone field with flag images, country code and country search.
 - [x] Cloudflare Turnstile check on sign-in and sign-up.
+- [ ] Owner publishes firestore.rules in the Firebase console (data saving waits on this)

@@ -1,0 +1,56 @@
+rules_version = '2';
+// Paste into Firebase console → Firestore Database → Rules, then Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function owns(field) { return signedIn() && resource.data[field] == request.auth.uid; }
+    function creates(field) { return signedIn() && request.resource.data[field] == request.auth.uid; }
+    function verified() {
+      return signedIn() && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.verification_status == 'verified';
+    }
+
+    // Public: the payment page shows a business's name, link and content to anyone.
+    match /profiles/{uid} {
+      allow read: if true;
+      allow create: if signedIn() && uid == request.auth.uid && request.resource.data.verification_status == 'unverified';
+      allow update: if signedIn() && uid == request.auth.uid
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status', 'phone'])
+            || request.resource.data.verification_status == 'verified');
+    }
+    match /payment_links/{id} {
+      allow read: if true;
+      allow create: if creates('user_id');
+      allow update, delete: if owns('user_id');
+    }
+    match /content_items/{id} {
+      allow read: if true;
+      allow create: if creates('user_id');
+      allow update, delete: if owns('user_id');
+    }
+    match /files/{id} {
+      allow read: if true;
+      allow create, update: if creates('user_id');
+      allow delete: if owns('user_id');
+    }
+
+    // Anyone can pay a business (pay-in); money out needs a verified business.
+    match /transactions/{id} {
+      allow read: if owns('user_id');
+      allow create: if request.resource.data.kind == 'payin' || (creates('user_id') && verified());
+      allow update, delete: if false;
+    }
+    match /card_transfers/{id} {
+      allow read: if owns('user_id');
+      allow create: if creates('user_id') && verified();
+      allow update, delete: if false;
+    }
+    match /team_members/{id} {
+      allow read, update, delete: if owns('owner_id');
+      allow create: if creates('owner_id');
+    }
+    match /{table}/{id} {
+      allow read, update, delete: if owns('user_id');
+      allow create: if creates('user_id');
+    }
+  }
+}

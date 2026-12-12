@@ -12,7 +12,7 @@ import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
 import { PhoneInput } from "@/components/phone-input";
 import { Logo } from "@/components/logo";
 import { toE164 } from "@/lib/phone";
-import { supabase } from "@/lib/mock-db";
+import { supabase } from "@/lib/db";
 import { CARD_TEMPLATES, cardBackground, cardFunds, fundedWallets } from "@/lib/cards";
 import { convert, UTILITY_TYPES, utilitiesFor, mergePriceList, utilityPriceList } from "@/lib/payments";
 import { COUNTRIES, CURRENCIES, canMoveMoneyOut, RATES, filterTransactions, fmt, methodType, settlement, totalIn, transactionsCsv, walletBalances, type MethodType } from "@/lib/payments";

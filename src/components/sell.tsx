@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Copy, ExternalLink, Folder, FileText, FolderPlus, Upload, Link2, Trash2, Plus, Smartphone, Landmark, CreditCard, Wallet, Check, Image as ImageIcon, Film, Music } from "lucide-react";
-import { supabase } from "@/lib/mock-db";
+import { supabase } from "@/lib/db";
 import { ALL_METHODS, CURRENCIES, fmt, methodType } from "@/lib/payments";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";

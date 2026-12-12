@@ -4,7 +4,7 @@ import { useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { BookOpen, Building2, Copy, ExternalLink, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Upload, UserPlus, Webhook } from "lucide-react";
-import { supabase } from "@/lib/mock-db";
+import { supabase } from "@/lib/db";
 import { COUNTRIES } from "@/lib/payments";
 import { DEV_VIEWS, SECTIONS, SETTINGS_VIEWS, TEAM_ROLES, WEBHOOK_EVENTS, isWebhookUrl, roleAccess, sectionLabel } from "@/lib/account";
 import { Button } from "@/components/ui/button";
