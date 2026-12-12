@@ -18,9 +18,9 @@ export function Logo({ suffix, framed = false, className = "", imageClassName = 
       <img
         src={logoAsset.url}
         alt="LIVRA PAYMENT"
-        width={1462}
+        width={2204}
         height={320}
-        className={`h-8 w-auto max-w-none object-contain ${imageClassName}`}
+        className={`h-6 w-auto max-w-none object-contain sm:h-8 ${imageClassName}`}
       />
       {suffix && <span className="text-sm font-normal text-muted-foreground">{suffix}</span>}
     </Link>
