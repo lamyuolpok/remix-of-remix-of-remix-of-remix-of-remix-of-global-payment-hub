@@ -273,6 +273,65 @@ const storage = {
   },
 };
 
+/* ---------------- Business verification (private to the owner and the admin) ---------------- */
+
+/** Photos are shrunk in the browser so a clear ID photo fits the document size limit. */
+async function shrinkImage(file: Blob): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    if (file.size > MAX_FILE) throw new Error("Documents must be under 700 KB. Upload a photo or a smaller PDF.");
+    return readAsDataUrl(file);
+  }
+  const bitmap = await createImageBitmap(file);
+  for (const [side, quality] of [[1600, 0.8], [1200, 0.65], [900, 0.5]] as const) {
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/jpeg", quality);
+    if (data.length < MAX_FILE * 1.3) return data;
+  }
+  throw new Error("This photo is too large. Try a smaller one.");
+}
+const verificationDenied = (e: unknown) => {
+  const code = (e as { code?: string } | null)?.code ?? "";
+  return new Error(code.includes("permission-denied") ? "Verification could not be saved. The updated Firebase rules must be published first." : friendly(e).message);
+};
+async function verificationRef() {
+  const user = await currentUser();
+  if (!user) throw new Error("Sign in required");
+  return { user, ref: doc(fb().db, "verification_requests", user.uid) };
+}
+export async function loadVerification(): Promise<Record<string, string>> {
+  const { ref } = await verificationRef();
+  try {
+    const snap = await getDoc(ref);
+    return snap.exists() ? (snap.data() as Record<string, string>) : {};
+  } catch (e) { throw verificationDenied(e); }
+}
+export async function saveVerification(values: Record<string, string>) {
+  const { user, ref } = await verificationRef();
+  try { await setDoc(ref, { ...values, user_id: user.uid, status: "draft", updated_at: now() }, { merge: true }); }
+  catch (e) { throw verificationDenied(e); }
+}
+export async function saveVerificationDocument(kind: string, file: File) {
+  const { user } = await verificationRef();
+  const data = await shrinkImage(file);
+  try {
+    await setDoc(doc(fb().db, "verification_files", `${user.uid}_${kind}`), { user_id: user.uid, kind, name: file.name.slice(0, 120), data, created_at: now() });
+  } catch (e) { throw verificationDenied(e); }
+  await saveVerification({ [`doc_${kind}`]: file.name.slice(0, 120) });
+}
+/** Stores the finished application, then moves the account to "pending" for the admin to review. */
+export async function submitVerification() {
+  const { user, ref } = await verificationRef();
+  try {
+    await setDoc(ref, { user_id: user.uid, status: "submitted", submitted_at: now() }, { merge: true });
+    const profile = doc(fb().db, "profiles", user.uid);
+    const p = await getDoc(profile);
+    if (p.exists() && p.data()["verification_status"] === "unverified") await updateDoc(profile, { verification_status: "pending" });
+  } catch (e) { throw verificationDenied(e); }
+}
+
 const client = { auth, rpc, storage, from: (t: string) => new Query(t) };
 
 /** Drop-in for the Supabase browser client, backed by Firebase. */

@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
-import { BookOpen, Building2, Copy, ExternalLink, KeyRound, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Upload, UserPlus, Webhook } from "lucide-react";
+import { BookOpen, Building2, Copy, ExternalLink, KeyRound, Pencil, Plus, RefreshCw, Trash2, Upload, UserPlus, Webhook } from "lucide-react";
 import { supabase } from "@/lib/db";
 import { COUNTRIES } from "@/lib/payments";
 import { DEV_VIEWS, SECTIONS, SETTINGS_VIEWS, TEAM_ROLES, WEBHOOK_EVENTS, isWebhookUrl, roleAccess, sectionLabel } from "@/lib/account";
+import { Verification } from "@/components/verification";
+import { DetailsSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -66,7 +68,7 @@ function ApiKeys() {
     onError: (e: Error) => toast.error(e.message),
   });
   if (key.isError) return <p className={card + " text-sm text-destructive"}>{key.error.message}</p>;
-  if (!key.data) return <p className={card + " text-sm text-muted-foreground"}>Loading your API keys…</p>;
+  if (!key.data) return <div className={card}><DetailsSkeleton /></div>;
   const shown = secret ?? key.data.fresh;
   const row = "mt-1 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-[6px] bg-muted px-3 py-2";
   return (
@@ -208,7 +210,7 @@ export function SettingsView({ profile, view }: { profile: Profile | undefined; 
   return (
     <div className="space-y-4">
       <SubNav tab="settings" view={v} views={SETTINGS_VIEWS} />
-      {v === "team" ? <Team /> : v === "security" ? <Security email={profile.email} /> : v === "verification" ? <Verify status={profile.verification_status ?? "unverified"} /> : <BusinessProfile profile={profile} />}
+      {v === "team" ? <Team /> : v === "security" ? <Security email={profile.email} /> : v === "verification" ? <Verification status={profile.verification_status ?? "unverified"} /> : <BusinessProfile profile={profile} />}
     </div>
   );
 }
@@ -424,26 +426,6 @@ function Security({ email }: { email: string }) {
       <div><label className={lbl} htmlFor="sec-confirm">Confirm new password</label><input id="sec-confirm" name="confirm" type="password" autoComplete="new-password" required minLength={8} className={input} /></div>
       <Button type="submit" disabled={m.isPending} className="rounded-[6px]">{m.isPending ? "Saving…" : "Change password"}</Button>
     </form>
-  );
-}
-
-function Verify({ status }: { status: string }) {
-  const qc = useQueryClient();
-  const m = useMutation({
-    mutationFn: async () => { const { error } = await supabase.rpc("submit_verification"); if (error) throw error; },
-    onSuccess: () => { toast.success("Verification submitted"); qc.invalidateQueries({ queryKey: ["profile"] }); },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const steps = ["Business registration certificate", "Director's national ID or passport", "Proof of address (utility bill or bank statement)", "Settlement bank or mobile money account"];
-  return (
-    <div className={card + " max-w-3xl"}>
-      <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Account verification</h2><StatusBadge status={status} /></div>
-      <p className="mt-1 text-sm text-muted-foreground">Verification unlocks withdrawals, payouts, bill payments and card funding.</p>
-      <ul className="mt-5 space-y-2">{steps.map((s) => <li key={s} className="flex items-center gap-2 rounded-[6px] bg-muted px-3 py-2.5 text-sm"><ShieldCheck className="h-4 w-4 text-primary" />{s}</li>)}</ul>
-      {status === "unverified" && <button onClick={() => m.mutate()} disabled={m.isPending} className="mt-5 rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground">Submit for review</button>}
-      {status === "pending" && <p className="mt-5 text-sm text-primary">Your documents are under review. We'll notify you once approved.</p>}
-      {status === "verified" && <p className="mt-5 text-sm text-success">You're verified. All services are unlocked.</p>}
-    </div>
   );
 }
 

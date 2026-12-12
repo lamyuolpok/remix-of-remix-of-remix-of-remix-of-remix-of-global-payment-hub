@@ -6,7 +6,10 @@ import { toast } from "sonner";
 import {
   Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Wallet, Zap, CreditCard, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, 
 } from "lucide-react";
-import { PawaPayMoney, Settlement, WithdrawMoney } from "@/components/pawapay-payments";
+import { PawaPayMoney, RequestPage, Settlement, WithdrawMoney } from "@/components/pawapay-payments";
+import { DetailsPage } from "@/components/details-page";
+import { DetailsSkeleton, TableSkeleton, TilesSkeleton } from "@/components/skeletons";
+import { VerifiedBadge } from "@/components/verified-badge";
 import { useBalanceCurrencies, usePawaPay } from "@/lib/use-pawapay";
 import { ContentLibrary, PaymentLinks } from "@/components/sell";
 import { SIDEBAR_ICONS } from "@/components/sidebar-icons";
@@ -24,7 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  validateSearch: z.object({ tab: z.string().optional(), action: z.string().optional(), type: z.string().optional(), status: z.string().optional(), from: z.string().optional(), to: z.string().optional(), cur: z.string().optional(), view: z.string().optional(), ucountry: z.string().optional(), utype: z.string().optional(), uprovider: z.string().optional(), card: z.string().optional(), folder: z.string().optional() }),
+  validateSearch: z.object({ tab: z.string().optional(), action: z.string().optional(), type: z.string().optional(), status: z.string().optional(), from: z.string().optional(), to: z.string().optional(), cur: z.string().optional(), view: z.string().optional(), ucountry: z.string().optional(), utype: z.string().optional(), uprovider: z.string().optional(), card: z.string().optional(), folder: z.string().optional(), tx: z.string().optional(), req: z.string().optional() }),
   head: () => ({ meta: [
     { title: "Dashboard — Livra Payment" },
     { name: "description", content: "Manage your Livra Payment balances, pay-ins, payouts and virtual cards." },
@@ -187,6 +190,8 @@ function Dashboard() {
   // Old ?tab=verify links open the verification page inside Settings.
   const view = search.tab === "verify" ? "verification" : (search.view ?? "");
 
+  const requestTable = tab === "deposit" ? "deposit_requests" : tab === "withdraw" ? "withdrawal_requests" : tab === "settlement" ? "settlement_requests" : null;
+
   async function signOut() {
     await supabase.auth.signOut();
     qc.clear();
@@ -240,7 +245,7 @@ function Dashboard() {
                 {p?.logo_url ? <img src={p.logo_url} alt="" className="h-full w-full object-cover" /> : (business.slice(0, 1) || "?")}
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{business}</p>
+                <p className="flex min-w-0 items-center gap-1 text-sm font-semibold"><span className="truncate">{business}</span>{verified && <VerifiedBadge className="h-4 w-4" />}</p>
                 <p className="truncate text-xs text-muted-foreground">{name}</p>
               </div>
             </div>
@@ -259,7 +264,7 @@ function Dashboard() {
           <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-border bg-card px-4 py-4 sm:px-6">
             <div className="min-w-0">
               <p className="truncate text-xs text-muted-foreground">{tab === "overview" ? "Welcome back" : business}</p>
-              <h1 className="truncate text-lg font-semibold">{tab === "overview" ? business : (TABS.find((t) => t.id === tab)?.label ?? "Overview")}</h1>
+              <h1 className="flex min-w-0 items-center gap-1.5 text-lg font-semibold"><span className="truncate">{tab === "overview" ? business : (TABS.find((t) => t.id === tab)?.label ?? "Overview")}</span>{tab === "overview" && verified && <VerifiedBadge className="h-5 w-5" />}</h1>
             </div>
             <div className="flex items-center gap-2">
               {tab === "balance" && <AddWallet />}
@@ -274,6 +279,7 @@ function Dashboard() {
             ))}
           </div>
 
+          {search.tx ? <TransactionPage id={search.tx} /> : search.req && requestTable ? <RequestPage table={requestTable} id={search.req} /> : <>
           {tab === "overview" && <Overview verified={verified} />}
           {tab === "deposit" && <MoveMoney kind="payin" country={country} verified={verified} />}
           {tab === "withdraw" && <MoveMoney kind="withdraw" country={country} verified={verified} />}
@@ -287,6 +293,7 @@ function Dashboard() {
           {tab === "links" && <PaymentLinks />}
           {tab === "developer" && <Developer view={view} />}
           {tab === "settings" && <SettingsView profile={p} view={view} />}
+          </>}
           </div>
         </main>
       </div>
@@ -353,7 +360,7 @@ function Transactions() {
 
 function Methods({ country }: { country: string }) {
   const q = usePawaPay();
-  if (q.isPending) return <p role="status" className="text-sm text-muted-foreground">Loading payment methods…</p>;
+  if (q.isPending) return <TilesSkeleton />;
   if (q.isError) return <div><p role="alert" className="text-sm text-destructive">Payment methods could not be loaded.</p><Button variant="outline" onClick={() => void q.refetch()}>Try again</Button></div>;
   const options = q.data?.deposits ?? [];
   const countries = [...new Map(options.map(o => [o.country, o.countryName])).entries()];
@@ -588,7 +595,7 @@ function PriceList({ country }: { country: string }) {
         <Button onClick={() => open()} className="h-10 rounded-[6px]"><Plus className="h-4 w-4" />Create price</Button>
       </div>
       <div className={card + " overflow-x-auto"}>
-        {q.isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">Loading prices…</p> : q.isError ? <p className="py-6 text-center text-sm text-destructive">Unable to load prices. Please reload.</p> : rows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No prices yet{selectedProvider ? ` for ${selectedProvider}` : type !== "all" ? ` for ${type}` : ""}.</p> : (
+        {q.isLoading ? <TableSkeleton rows={4} /> : q.isError ? <p className="py-6 text-center text-sm text-destructive">Unable to load prices. Please reload.</p> : rows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No prices yet{selectedProvider ? ` for ${selectedProvider}` : type !== "all" ? ` for ${type}` : ""}.</p> : (
           <table className="w-full min-w-[680px] text-sm [&_td]:pr-4 [&_th]:pr-4">
             <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-2">Type</th><th>Provider</th><th>Value</th><th>Price</th><th>Source</th><th /></tr></thead>
             <tbody className="divide-y divide-border">{rows.map((r) => (
@@ -756,39 +763,42 @@ function Overview({ verified }: { verified: boolean }) {
 }
 
 function TxTable({ rows, empty }: { rows: Tx[]; empty?: string | undefined }) {
-  const [selected, setSelected] = useState<Tx | null>(null);
+  const navigate = Route.useNavigate();
+  const loading = useTx().isPending;
+  if (loading) return <TableSkeleton />;
   if (rows.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">{empty ?? "No transactions yet."}</p>;
+  const open = (id: string) => void navigate({ to: ".", search: (prev) => ({ ...prev, tx: id }) });
   return (
-    <>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground"><tr><th className="px-2 py-3">Price</th><th className="px-2">ID</th><th className="px-2">Customer</th><th className="px-2">Date</th><th className="px-2">Status</th><th className="relative w-10"><span className="sr-only">Details</span></th></tr></thead>
-          <tbody>
-            {rows.map((t) => (
-              <tr key={t.id} onClick={() => setSelected(t)} className="cursor-pointer border-t border-border transition-colors hover:bg-muted/70">
-                <td className={`whitespace-nowrap px-2 py-3 font-medium ${t.kind === "payin" ? "text-success" : ""}`}>{t.kind === "payin" ? "+" : "−"}{fmt(Number(t.amount), t.currency)}</td>
-                <td className="px-2 font-mono text-xs"><Button variant="link" size="sm" className="h-auto max-w-40 justify-start truncate p-0 font-mono text-xs" onClick={(e) => { e.stopPropagation(); setSelected(t); }} aria-label={`View transaction ${t.id}`}>{t.id}</Button></td>
-                <td className="max-w-48 truncate px-2">{t.counterparty ?? "—"}</td>
-                <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">{new Date(t.created_at).toLocaleDateString()}</td>
-                <td className="px-2"><TransactionStatus status={t.status} /></td>
-                <td><ArrowRight className="h-4 w-4 text-muted-foreground" /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <Dialog open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
-        <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-[8px] sm:rounded-[8px]">
-          <DialogHeader><DialogTitle>Transaction details</DialogTitle><DialogDescription>Payment record</DialogDescription></DialogHeader>
-          {selected && <>
-            <div className="flex items-center justify-between gap-3 border-b border-border pb-4"><p className="text-2xl font-semibold">{fmt(Number(selected.amount), selected.currency)}</p><TransactionStatus status={selected.status} /></div>
-            <dl className="space-y-4 text-sm">
-              {[['ID', selected.id], ['Reference', selected.reference], ['Customer', selected.counterparty ?? '—'], ['Date', new Date(selected.created_at).toLocaleString()], ['Type', selected.kind], ['Payment method', selected.method], ['Currency', selected.currency]].map(([label, value]) => <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{value}</dd></div>)}
-            </dl>
-          </>}
-        </DialogContent>
-      </Dialog>
-    </>
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs text-muted-foreground"><tr><th className="px-2 py-3">Price</th><th className="px-2">ID</th><th className="px-2">Customer</th><th className="px-2">Date</th><th className="px-2">Status</th><th className="relative w-10"><span className="sr-only">Details</span></th></tr></thead>
+        <tbody>
+          {rows.map((t) => (
+            <tr key={t.id} onClick={() => open(t.id)} className="cursor-pointer border-t border-border transition-colors hover:bg-muted/70">
+              <td className={`whitespace-nowrap px-2 py-3 font-medium ${t.kind === "payin" ? "text-success" : ""}`}>{t.kind === "payin" ? "+" : "−"}{fmt(Number(t.amount), t.currency)}</td>
+              <td className="px-2 font-mono text-xs"><Button variant="link" size="sm" className="h-auto max-w-40 justify-start truncate p-0 font-mono text-xs" onClick={(e) => { e.stopPropagation(); open(t.id); }} aria-label={`View transaction ${t.id}`}>{t.id}</Button></td>
+              <td className="max-w-48 truncate px-2">{t.counterparty ?? "—"}</td>
+              <td className="whitespace-nowrap px-2 text-xs text-muted-foreground">{new Date(t.created_at).toLocaleDateString()}</td>
+              <td className="px-2"><TransactionStatus status={t.status} /></td>
+              <td><ArrowRight className="h-4 w-4 text-muted-foreground" /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** One transaction on its own page (?tx=<id>), reached from any transaction table. */
+function TransactionPage({ id }: { id: string }) {
+  const navigate = Route.useNavigate();
+  const tx = useTx();
+  const t = tx.data?.find((x) => x.id === id);
+  return (
+    <DetailsPage title="Transaction details" subtitle="Payment record" loading={tx.isPending} missing={t ? "" : "This transaction could not be found."}
+      onBack={() => void navigate({ to: ".", search: ({ tx: _tx, ...rest }) => rest })}
+      amount={t ? `${t.kind === "payin" ? "+" : "−"}${fmt(Number(t.amount), t.currency)}` : undefined} status={t ? <TransactionStatus status={t.status} /> : null}
+      rows={t ? [["ID", t.id], ["Reference", t.reference], ["Customer", t.counterparty ?? "—"], ["Date", new Date(t.created_at).toLocaleString()], ["Type", t.kind], ["Payment method", t.method], ["Currency", t.currency], ["Arrives", settlement(t.kind, t.method).eta]] : []} />
   );
 }
 
@@ -1034,7 +1044,7 @@ function CardDetails({ id }: { id: string }) {
     mutationFn: async (v: { frozen: boolean }) => { const { error } = await supabase.from("virtual_cards").update({ frozen: v.frozen }).eq("id", id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cards"] }),
   });
-  if (q.isLoading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (q.isLoading) return <div className={card + " max-w-3xl"}><DetailsSkeleton /></div>;
   if (!c) return <p className={card + " text-sm"}>Card not found. <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-primary underline">Back to cards</Link></p>;
   const balance = cardFunds(id, transfers.data ?? [], tx.data ?? [], c.currency);
   const history: Tx[] = [...(tx.data ?? []), ...(transfers.data ?? []).filter((t) => t.card_id === id).map((t) => ({ id: t.id, kind: t.direction === "topup" ? "payin" : "payout", method: t.direction === "topup" ? "Card top up" : "Pull out to balance", amount: t.amount, currency: t.currency, counterparty: `${c.label} · ${c.currency} wallet`, status: "successful", reference: t.reference, created_at: t.created_at }))].sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -1068,7 +1078,7 @@ function CardEdit({ id }: { id: string }) {
     onSuccess: () => { toast.success("Card design saved"); qc.invalidateQueries({ queryKey: ["cards"] }); navigate({ to: "/dashboard", search: { tab: "cards", view: "details", card: id } }); },
     onError: (e: Error) => toast.error(e.message),
   });
-  if (!c || !design) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (!c || !design) return <div className={card + " max-w-3xl"}><DetailsSkeleton /></div>;
   const set = (p: Partial<typeof design>) => setD({ ...design, ...p });
 
   async function upload(kind: "bg_image" | "logo_url", file: File | undefined) {

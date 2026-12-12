@@ -52,6 +52,26 @@ service cloud.firestore {
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['verification_status'])
           || (resource.data.verification_status == 'unverified' && request.resource.data.verification_status == 'pending'));
     }
+    function unverifiedProfile() {
+      return signedIn() && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.verification_status == 'unverified';
+    }
+    // Verification answers and documents: private to the business, locked once submitted for review.
+    match /verification_requests/{uid} {
+      allow read: if signedIn() && uid == request.auth.uid;
+      allow create, update: if signedIn() && uid == request.auth.uid
+        && request.resource.data.user_id == uid
+        && request.resource.data.status in ['draft', 'submitted']
+        && unverifiedProfile();
+      allow delete: if false;
+    }
+    match /verification_files/{id} {
+      allow read: if owns('user_id');
+      allow create, update: if creates('user_id')
+        && request.resource.data.kind in ['registration', 'identity', 'address']
+        && id == request.auth.uid + '_' + request.resource.data.kind
+        && unverifiedProfile();
+      allow delete: if false;
+    }
     match /deposit_requests/{id} {
       allow get: if signedIn() && (!exists(/databases/$(database)/documents/deposit_requests/$(id)) || owns('user_id'));
       allow list: if owns('user_id');

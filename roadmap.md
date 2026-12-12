@@ -42,3 +42,10 @@
 - [x] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
 - [x] Resume and finish the remixed payment screens, safety tests and signed-in verification.
 - [x] Restore pawaPay in the latest remixed workspace and verify the linked connection.
+
+## Verification, detail pages and payment page (Dec 12)
+- [ ] Step-by-step business verification
+- [ ] Transaction details open as a page, not a floating window
+- [ ] Payment page redesigned like the sign-in page, Stripe-style, for links and content
+- [ ] Loading skeletons
+- [ ] Meta-style verified badge for verified businesses

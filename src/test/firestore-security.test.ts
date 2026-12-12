@@ -163,6 +163,29 @@ suite("Firebase payment security rules", () => {
     await assertFails(setDoc(doc(db, "withdrawal_requests/bankout"), { ...r, status: "approved" }));
     await assertSucceeds(setDoc(doc(db, "withdrawal_requests/bankout"), r));
   });
+  it("keeps verification answers and documents private and locked after submission", async () => {
+    const profile = (status: string) =>
+      env.withSecurityRulesDisabled(async (c) =>
+        setDoc(doc(c.firestore(), "profiles/owner"), { id: "owner", verification_status: status }),
+      );
+    await profile("unverified");
+    const db = env.authenticatedContext("owner").firestore();
+    const other = env.authenticatedContext("other").firestore();
+    const request = { user_id: "owner", status: "draft", legal_name: "Acme Ltd" };
+    const file = { user_id: "owner", kind: "identity", name: "id.jpg", data: "data:" };
+    await assertSucceeds(setDoc(doc(db, "verification_requests/owner"), request));
+    await assertSucceeds(setDoc(doc(db, "verification_files/owner_identity"), file));
+    await assertSucceeds(getDoc(doc(db, "verification_requests/owner")));
+    await assertFails(getDoc(doc(other, "verification_requests/owner")));
+    await assertFails(getDoc(doc(other, "verification_files/owner_identity")));
+    await assertFails(setDoc(doc(other, "verification_requests/owner"), request));
+    await assertFails(
+      setDoc(doc(db, "verification_requests/owner"), { ...request, status: "approved" }),
+    );
+    await profile("pending");
+    await assertFails(setDoc(doc(db, "verification_requests/owner"), request));
+    await assertFails(setDoc(doc(db, "verification_files/owner_identity"), file));
+  });
   it("does not grant arbitrary collections through the owner wildcard", async () => {
     await assertFails(
       setDoc(doc(env.authenticatedContext("owner").firestore(), "admin_roles/owner"), {

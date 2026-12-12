@@ -1,3 +1,4 @@
+import { z } from "zod";
 /** Dashboard sections an owner can open to a team member. */
 export const SECTIONS = [
   ["overview", "Overview"], ["deposit", "Deposit"], ["withdraw", "Withdraw"], ["balance", "Balance"], ["transactions", "Transactions"], ["methods", "Payment methods"],
@@ -35,3 +36,51 @@ export function isWebhookUrl(url: string): boolean {
 
 export const DEV_VIEWS = [["keys", "API keys"], ["webhooks", "Webhooks"]] as const;
 export const SETTINGS_VIEWS = [["profile", "Business profile"], ["team", "Team"], ["security", "Security"], ["verification", "Verification"]] as const;
+
+/* ---------------- Business verification ---------------- */
+
+export const VERIFICATION_STEPS = ["Business", "Owner", "Documents", "Review"] as const;
+export const BUSINESS_TYPES = ["Sole proprietor", "Limited company", "Partnership", "Non-profit"] as const;
+export const ID_TYPES = ["National ID", "Passport", "Driver's licence"] as const;
+export const VERIFICATION_DOCS = [
+  ["registration", "Business registration certificate"],
+  ["identity", "Owner's ID or passport"],
+  ["address", "Proof of address (utility bill or bank statement)"],
+] as const;
+
+const adult = (dob: string, today = new Date()) => {
+  const d = new Date(dob + "T00:00:00Z");
+  if (Number.isNaN(d.getTime())) return false;
+  const limit = new Date(Date.UTC(today.getUTCFullYear() - 18, today.getUTCMonth(), today.getUTCDate()));
+  return d <= limit;
+};
+export const businessStep = z.object({
+  legal_name: z.string().trim().min(2, "Enter the registered business name.").max(120),
+  business_type: z.enum(BUSINESS_TYPES, "Choose the business type."),
+  registration_number: z.string().trim().min(3, "Enter the business registration number.").max(40),
+  address: z.string().trim().min(5, "Enter the business address.").max(200),
+  city: z.string().trim().min(2, "Enter the city.").max(80),
+});
+export const ownerStep = z.object({
+  owner_name: z.string().trim().min(2, "Enter the owner's full name.").max(120),
+  owner_dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the owner's date of birth.").refine((d) => adult(d), "The owner must be at least 18 years old."),
+  id_type: z.enum(ID_TYPES, "Choose the ID type."),
+  id_number: z.string().trim().min(4, "Enter the ID number.").max(40),
+});
+export type VerificationDetails = Partial<Record<string, string>>;
+
+/** What is still missing on one step (0 business, 1 owner, 2 documents); empty when the step is complete. */
+export function verificationStepError(step: number, v: VerificationDetails): string {
+  if (step === 0) return businessStep.safeParse(v).error?.issues[0]?.message ?? "";
+  if (step === 1) return ownerStep.safeParse(v).error?.issues[0]?.message ?? "";
+  if (step === 2) {
+    const missing = VERIFICATION_DOCS.find(([kind]) => !v[`doc_${kind}`]);
+    return missing ? `Upload: ${missing[1]}.` : "";
+  }
+  return "";
+}
+/** The first step that still needs something, or 3 (Review) when everything is ready to submit. */
+export function firstIncompleteStep(v: VerificationDetails): number {
+  for (const step of [0, 1, 2]) if (verificationStepError(step, v)) return step;
+  return 3;
+}

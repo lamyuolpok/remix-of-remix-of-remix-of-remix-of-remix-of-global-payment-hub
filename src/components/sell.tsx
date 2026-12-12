@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ArrowRight, Copy, ExternalLink, Folder, FileText, FolderPlus, Upload, Link2, Trash2, Plus, Smartphone, Landmark, CreditCard, Wallet, Check, Image as ImageIcon, Film, Music } from "lucide-react";
 import { supabase } from "@/lib/db";
 import { ALL_METHODS, CURRENCIES, fmt, methodType } from "@/lib/payments";
+import { TableSkeleton, TilesSkeleton } from "@/components/skeletons";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -81,13 +82,14 @@ export function LinkDialog({ open, onClose, content }: { open: boolean; onClose:
   );
 }
 
-function LinkRows({ links, items }: { links: PLink[]; items?: Item[] }) {
+function LinkRows({ links, items, loading = false }: { links: PLink[]; items?: Item[]; loading?: boolean }) {
   const qc = useQueryClient();
   const [openId, setOpenId] = useState("");
   const toggle = useMutation({
     mutationFn: async (l: PLink) => { const { error } = await supabase.from("payment_links").update({ active: !l.active }).eq("id", l.id); if (error) throw error; },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["links"] }), onError: (e: Error) => toast.error(e.message),
   });
+  if (loading) return <TableSkeleton rows={3} />;
   if (!links.length) return <p className="py-8 text-center text-sm text-muted-foreground">No payment links yet.</p>;
   const selected = links.find((l) => l.id === openId);
   const unlocks = (l: PLink) => l.content_id && items ? (items.find((i) => i.id === l.content_id)?.name ?? "Content") : "";
@@ -143,7 +145,7 @@ export function PaymentLinks() {
         <div><h2 className="font-semibold">Payment links</h2><p className="text-sm text-muted-foreground">Create a link, share it, and customers pay on your own checkout page.</p></div>
         <Button onClick={() => setOpen(true)}><Plus />Create payment link</Button>
       </div>
-      <div className={card}><LinkRows links={list} /></div>
+      <div className={card}><LinkRows links={list} loading={links.isPending} /></div>
       <LinkDialog open={open} onClose={() => setOpen(false)} />
     </div>
   );
@@ -223,7 +225,7 @@ export function ContentLibrary({ folder }: { folder?: string | undefined }) {
       </div>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_15rem]">
         <div className="min-w-0 space-y-6">
-          {items.isLoading ? <p className={card + " py-6 text-center text-sm text-muted-foreground"}>Loading…</p> : here.length === 0 ? <p className={card + " py-10 text-center text-sm text-muted-foreground"}>This folder is empty. Upload videos, music, images, documents or create a folder.</p> : <>
+          {items.isLoading ? <TilesSkeleton /> : here.length === 0 ? <p className={card + " py-10 text-center text-sm text-muted-foreground"}>This folder is empty. Upload videos, music, images, documents or create a folder.</p> : <>
             {folders.length > 0 && (
               <section>
                 <h2 className="font-semibold">Folders</h2>
@@ -276,7 +278,7 @@ export function ContentLibrary({ folder }: { folder?: string | undefined }) {
           </ul>
         </aside>
       </div>
-      <div className={card}><h2 className="font-semibold">Content payment links</h2><div className="mt-2"><LinkRows links={contentLinks} items={all} /></div></div>
+      <div className={card}><h2 className="font-semibold">Content payment links</h2><div className="mt-2"><LinkRows links={contentLinks} items={all} loading={links.isPending} /></div></div>
       <LinkDialog open={!!sell} onClose={() => setSell(null)} content={sell} />
       <Dialog open={newFolder} onOpenChange={setNewFolder}>
         <DialogContent><DialogHeader><DialogTitle>New folder</DialogTitle></DialogHeader>

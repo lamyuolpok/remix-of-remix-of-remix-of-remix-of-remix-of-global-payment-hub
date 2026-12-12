@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Landmark, RefreshCw, Smartphone, Wallet } from "lucide-react";
@@ -20,6 +20,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { usePawaPay } from "@/lib/use-pawapay";
+import { DetailsPage } from "@/components/details-page";
+import { FormSkeleton, TableSkeleton } from "@/components/skeletons";
 import { paymentRequestHistory } from "@/lib/db";
 import {
   bankInput,
@@ -130,18 +132,18 @@ function Status({ status }: { status: string }) {
 function RequestHistory({
   table,
   title,
-  onCheck,
 }: {
   table: "deposit_requests" | "withdrawal_requests" | "settlement_requests";
   title: string;
-  onCheck?: (id: string) => void;
 }) {
+  const navigate = useNavigate({ from: "/dashboard" });
+  const setSelected = (r: PaymentRequest) =>
+    void navigate({ to: ".", search: (prev) => ({ ...prev, req: r.id }) });
   const q = useQuery({
     queryKey: [table],
     queryFn: () => paymentRequestHistory(table),
     retry: false,
   });
-  const [selected, setSelected] = useState<PaymentRequest | null>(null);
   const bank = table === "settlement_requests";
   return (
     <div className={card + " min-w-0"}>
@@ -159,9 +161,7 @@ function RequestHistory({
         </Button>
       </div>
       {q.isPending ? (
-        <p role="status" className="py-8 text-center text-sm text-muted-foreground">
-          Loading…
-        </p>
+        <TableSkeleton />
       ) : q.isError ? (
         <p role="alert" className="py-8 text-center text-sm text-destructive">
           Could not load the history. Try Refresh history.
@@ -233,59 +233,70 @@ function RequestHistory({
           </table>
         </div>
       )}
-      <Dialog
-        open={!!selected}
-        onOpenChange={(o) => {
-          if (!o) setSelected(null);
-        }}
-      >
-        <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] overflow-y-auto rounded-[8px] sm:rounded-[8px]">
-          <DialogHeader>
-            <DialogTitle>{bank ? "Bank account" : "Transaction details"}</DialogTitle>
-            <DialogDescription>
-              {bank ? "Submitted for admin review" : "Payment record"}
-            </DialogDescription>
-          </DialogHeader>
-          {selected && (
-            <>
-              <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
-                <p className="text-2xl font-semibold">
-                  {selected.amount ? `${selected.amount} ${selected.currency}` : selected.currency}
-                </p>
-                <Status status={selected.status} />
-              </div>
-              <dl className="space-y-4 text-sm">
-                {Object.entries(selected)
-                  .filter(([k]) => !["user_id", "amount", "status"].includes(k))
-                  .map(([k, v]) => (
-                    <div key={k} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3">
-                      <dt className="capitalize text-muted-foreground">
-                        {k === "id" ? "ID" : k.replaceAll("_", " ")}
-                      </dt>
-                      <dd className="break-words">
-                        {k === "created_at" ? new Date(String(v)).toLocaleString() : String(v)}
-                      </dd>
-                    </div>
-                  ))}
-              </dl>
-              {onCheck && (
-                <Button
-                  variant="outline"
-                  className="rounded-[6px]"
-                  onClick={() => {
-                    onCheck(selected.id);
-                    setSelected(null);
-                  }}
-                >
-                  <RefreshCw className="size-3.5" />
-                  Check status
-                </Button>
-              )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
+  );
+}
+/** One payment request or bank account on its own page (?req=<id>). */
+export function RequestPage({
+  table,
+  id,
+}: {
+  table: "deposit_requests" | "withdrawal_requests" | "settlement_requests";
+  id: string;
+}) {
+  const navigate = useNavigate({ from: "/dashboard" });
+  const q = useQuery({
+    queryKey: [table],
+    queryFn: () => paymentRequestHistory(table),
+    retry: false,
+  });
+  const check = useServerFn(checkPawaPayDeposit);
+  const live = useMutation({
+    mutationFn: () => check({ data: { id } }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const r = q.data?.find((x) => x.id === id);
+  const bank = table === "settlement_requests";
+  return (
+    <DetailsPage
+      title={bank ? "Bank account" : "Transaction details"}
+      subtitle={bank ? "Settlement account" : "Payment record"}
+      loading={q.isPending}
+      missing={r ? "" : "This record could not be found."}
+      onBack={() => void navigate({ to: ".", search: ({ req: _req, ...rest }) => rest })}
+      amount={r ? (r.amount ? `${r.amount} ${r.currency}` : (r.bank ?? r.currency)) : undefined}
+      status={r ? <Status status={r.status} /> : null}
+      rows={
+        r
+          ? Object.entries(r)
+              .filter(([k]) => !["user_id", "amount", "status", "settlement_id"].includes(k))
+              .map(([k, v]): [string, string] => [
+                k === "id" ? "ID" : k.charAt(0).toUpperCase() + k.slice(1).replaceAll("_", " "),
+                k === "created_at" ? new Date(String(v)).toLocaleString() : String(v || "—"),
+              ])
+          : []
+      }
+    >
+      {table === "deposit_requests" && (
+        <>
+          <Button
+            variant="outline"
+            className="rounded-[6px]"
+            disabled={live.isPending}
+            onClick={() => live.mutate()}
+          >
+            <RefreshCw className={`size-3.5 ${live.isPending ? "animate-spin" : ""}`} />
+            Check status
+          </Button>
+          {live.data && (
+            <p aria-live="polite" className="text-sm">
+              Mobile network status: <span className="font-semibold">{live.data.status}</span>
+              {live.data.failureCode ? ` (${live.data.failureCode})` : ""}
+            </p>
+          )}
+        </>
+      )}
+    </DetailsPage>
   );
 }
 export function PawaPayMoney({
@@ -394,9 +405,7 @@ export function PawaPayMoney({
         <h2 className="font-semibold">{title}</h2>
         {top}
         {config.isPending ? (
-          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
-            Loading payment methods…
-          </p>
+          <FormSkeleton steps={4} />
         ) : config.isError ? (
           <div role="alert" className="py-6">
             <p className="text-sm text-destructive">Payment methods could not be loaded.</p>
@@ -717,14 +726,6 @@ export function PawaPayMoney({
       <RequestHistory
         title={`${label} history`}
         table={deposit ? "deposit_requests" : "withdrawal_requests"}
-        {...(deposit
-          ? {
-              onCheck: (id: string) => {
-                setActiveId(id);
-                setResult("");
-              },
-            }
-          : {})}
       />
     </div>
   );
@@ -782,9 +783,7 @@ export function Settlement() {
           local account for each country.
         </p>
         {config.isPending ? (
-          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
-            Loading…
-          </p>
+          <FormSkeleton steps={4} />
         ) : config.isError ? (
           <div className="py-6">
             <p role="alert" className="text-sm text-destructive">
@@ -1008,9 +1007,7 @@ function BankWithdraw({ verified, top }: { verified: boolean; top: ReactNode }) 
         <h2 className="font-semibold">Withdraw money</h2>
         {top}
         {accounts.isPending ? (
-          <p role="status" className="py-8 text-center text-sm text-muted-foreground">
-            Loading bank accounts…
-          </p>
+          <FormSkeleton steps={2} />
         ) : accounts.isError ? (
           <div role="alert" className="py-6">
             <p className="text-sm text-destructive">Bank accounts could not be loaded.</p>
