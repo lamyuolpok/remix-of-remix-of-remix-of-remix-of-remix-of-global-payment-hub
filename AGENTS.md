@@ -53,6 +53,5 @@ use the editor.
 - API keys live in public.api_keys and are made or rotated only by issue_api_key(); the secret is stored hashed and returned once. Why: a stored plaintext secret could leak.
 - public.team_members is the owner's list of invited people with role and allowed sections; it grants no data access yet. When it does, enforce it in database policies through a security definer helper, never in the UI alone. Why: access must be checked server-side.
 - Money-out forms stay open to everyone; MoveMoney asks for verification on submit and the transactions policy still enforces it. No "sandbox" wording anywhere. Why: owner wants a live product where only some services need verification.
-- Profiles come from the on_auth_user_created trigger (handle_new_user); a remix drops it, so re-create and backfill. Why: sign-up business name must show.
 
-- Data and sign-in go through src/lib/db.ts (Firebase Auth + Firestore behind a Supabase-shaped client); pure record rules live in src/lib/db-rules.ts and access rules in firestore.rules, which the owner publishes in the Firebase console. Why: owner's Firebase project is the only backend; keep screens on one client API.
+- Data/sign-in: src/lib/db.ts (Firebase, Supabase-shaped API); rules in db-rules.ts + firestore.rules. Why: Firebase is the only backend.
