@@ -32,3 +32,11 @@
 - [x] Sign-up phone field with flag images, country code and country search.
 - [x] Cloudflare Turnstile check on sign-in and sign-up.
 - [ ] Owner publishes firestore.rules in the Firebase console (data saving waits on this)
+
+# pawaPay deposits, withdrawals and settlements
+- [ ] Review all pawaPay documentation and account-enabled countries/providers.
+- [ ] Connect production pawaPay securely and check configuration without moving money.
+- [ ] Integrate mobile deposits with confirmed provider status, never client-created credit.
+- [ ] Save manual mobile withdrawal requests and Settlement bank details for future admin review.
+- [ ] Restrict balance currency choices to enabled currencies plus USD/EUR/GBP.
+- [ ] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
