@@ -41,3 +41,4 @@
 - [ ] Restrict balance currency choices to enabled currencies plus USD/EUR/GBP.
 - [ ] Test safeguards and dashboard screens; owner publishes updated Firebase rules.
 - [ ] Resume and finish the remixed payment screens, safety tests and signed-in verification.
+- [ ] Restore pawaPay in the latest remixed workspace and verify the linked connection.
