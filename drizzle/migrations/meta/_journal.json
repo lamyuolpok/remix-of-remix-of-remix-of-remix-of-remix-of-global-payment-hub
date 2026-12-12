@@ -1,13 +1,5 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1797071851312,
-      "tag": "0000_payment_hub_schema",
-      "breakpoints": true
-    }
-  ]
+  "entries": []
 }

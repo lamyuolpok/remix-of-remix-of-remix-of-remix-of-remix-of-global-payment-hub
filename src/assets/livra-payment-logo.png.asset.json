@@ -1,11 +1,11 @@
 {
-  "version": 1,
   "asset_id": "b11afadc-850a-4e7b-86dc-6fe011010e4f",
-  "project_id": "dc2f811d-4013-4b6a-a167-10da461ecd03",
-  "url": "/__l5e/assets-v1/b11afadc-850a-4e7b-86dc-6fe011010e4f/livra-payment-logo.png",
-  "r2_key": "a/v1/dc2f811d-4013-4b6a-a167-10da461ecd03/b11afadc-850a-4e7b-86dc-6fe011010e4f/livra-payment-logo.png",
-  "original_filename": "livra-payment-logo.png",
-  "size": 259575,
   "content_type": "image/png",
-  "created_at": "2026-12-12T11:53:19Z"
+  "created_at": "2026-12-12T11:53:19Z",
+  "original_filename": "livra-payment-logo.png",
+  "project_id": "c869484f-8832-4cd6-ab90-009ad0eb7513",
+  "r2_key": "a/v1/c869484f-8832-4cd6-ab90-009ad0eb7513/b11afadc-850a-4e7b-86dc-6fe011010e4f/livra-payment-logo.png",
+  "size": 259575,
+  "url": "/__l5e/assets-v1/b11afadc-850a-4e7b-86dc-6fe011010e4f/livra-payment-logo.png",
+  "version": 1
 }
