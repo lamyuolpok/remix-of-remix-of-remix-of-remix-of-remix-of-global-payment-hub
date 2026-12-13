@@ -949,7 +949,7 @@ function IssueCard() {
       return issue({ data: { ...v, key } });
     },
     onSuccess: async (issued) => {
-      toast.success(issued.status === "frozen" ? "Card created. Add funds and unfreeze it to spend." : issued.issued ? "Real card issued" : "Whop is preparing your card");
+      toast.success(issued.issued ? "Real card issued" : "Whop is preparing your card");
       setOpen(false); setKey(""); setLabel(""); setAmount("");
       await Promise.all([qc.invalidateQueries({ queryKey: ["cards"] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
       navigate({ to: "/dashboard", search: { tab: "cards", view: "details", card: issued.id } });
@@ -961,18 +961,18 @@ function IssueCard() {
       <Button onClick={() => { if (!key) setKey(crypto.randomUUID()); setOpen(true); }} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
       <Dialog open={open} onOpenChange={(o) => { if (!create.isPending) setOpen(o); }}>
         <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-[8px] sm:max-w-md">
-          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>Create a new real Whop card, with its own number. The spend limit is the most the card may spend; it is not a deposit.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>Create a new real Whop card, with its own number. The card is created active. Optionally top it up now from your balance; any currency is converted to USD.</DialogDescription></DialogHeader>
           <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(1).max(100000) }).safeParse(f);
-            if (!p.success) { toast.error("Enter a card name and a spend limit of at least $1"); return; }
+            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(0).max(100000) }).safeParse(f);
+            if (!p.success) { toast.error("Enter a card name and a top up of zero or more"); return; }
             create.mutate(p.data);
           }}>
             <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" value={label} onChange={(e) => { setLabel(e.target.value); setKey(crypto.randomUUID()); }} required className={input} placeholder="e.g. Online shopping" /></div>
-            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Spend limit (USD)</label><input id="c-amount" name="amount" value={amount} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="1" step="0.01" required placeholder="e.g. 500" className={input} /></div>
-            <p className="text-xs text-muted-foreground">No funds needed to create the card. If your balance doesn’t cover the limit yet, the card is created frozen; add funds, then unfreeze it to spend.</p>
-            <p className="text-sm text-muted-foreground">Confirmed USD available {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Top up now (USD, optional)</label><input id="c-amount" name="amount" value={amount || "0"} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="0" step="0.01" required className={input} /></div>
+            <p className="text-xs text-muted-foreground">No funds needed to create the card. Top up any amount later from your balance.</p>
+            <p className="text-sm text-muted-foreground">Available to load (all balances in USD) {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
             {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your USD balance."}</p>}
             {create.error && <p role="alert" className="text-sm text-destructive">{create.error.message}</p>}
             <p className="text-xs text-muted-foreground">Issued under the platform owner’s Whop identity. Whop may review issuance before providing card information.</p>
@@ -1036,6 +1036,7 @@ function CardDetails({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useCards();
   const c = (q.data ?? []).find((x) => x.id === id || x.whop_id === id);
+  const profile = useProfile();
   const whopId = c?.whop_id ?? "";
   const real = useQuery({ queryKey: ["real-card", whopId], enabled: !!whopId, queryFn: () => read({ data: { id: whopId, reveal: false } }) });
   const [secrets, setSecrets] = useState<RealCard["secrets"]>(null);
@@ -1066,16 +1067,17 @@ function CardDetails({ id }: { id: string }) {
   if (q.error) return <p role="alert" className={card + " text-sm text-destructive"}>{q.error instanceof Error ? q.error.message : "Unable to load your Whop cards."}</p>;
   if (!c) return <p className={card + " text-sm"}>Card not found. <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-primary underline">Back to cards</Link></p>;
   const r = real.data;
+  const holder = profile.data?.business_name || profile.data?.full_name || c.holder_name;
   const canceled = r?.status === "canceled";
   const frozen = r ? r.status === "frozen" : c.frozen;
   const status = !r ? c.status : canceled ? "Cancelled" : frozen ? "Frozen" : r.status === "active" ? "Active" : r.status;
-  const face = { ...c, frozen: frozen || canceled, last4: r?.last4 ?? c.last4, spend_limit: r?.loaded ?? c.spend_limit, holder_name: secrets?.holder ?? c.holder_name };
+  const face = { ...c, frozen: frozen || canceled, last4: r?.last4 ?? c.last4, spend_limit: r?.loaded ?? c.spend_limit, holder_name: holder ?? null };
   const rows: [string, string][] = [["Card name", c.label], ["Name on card", face.holder_name ?? "—"], ["Number", cardNumberText(secrets?.number, face.last4, !!secrets)], ["Expiry date", secrets ? r?.expiry ?? "—" : "••/••"], ["Security code", secrets?.cvc ?? "•••"], ["Loaded", r ? fmt(r.loaded, "USD") : "—"], ["Spent", r ? fmt(r.spent, "USD") : "—"], ["Currency", "USD"], ["Status", status], ["Issued", c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"]];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
         <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-sm text-muted-foreground hover:text-foreground">← All cards</Link>
-        <CardFace c={face} big secrets={secrets} expiry={r?.expiry ?? null} status={status} onReveal={() => secrets ? setSecrets(null) : reveal.mutate()} revealing={reveal.isPending} revealDisabled={!r?.issued || r.status !== "active"} />
+        <CardFace c={face} big secrets={secrets} expiry={r?.expiry ?? null} status={status} onReveal={() => secrets ? setSecrets(null) : reveal.mutate()} revealing={reveal.isPending} revealDisabled={!r?.issued || canceled} />
         <div className={card + " grid grid-cols-2 gap-4"}>
           <div><p className="text-xs text-muted-foreground">Spend limit</p><p className="mt-1 text-xl font-semibold">{r ? fmt(r.loaded, "USD") : "—"}</p></div>
           <div><p className="text-xs text-muted-foreground">Balance</p><p className="mt-1 text-xl font-semibold">{r ? fmt(r.balance, "USD") : "—"}</p><p className="mt-1 text-[10px] text-muted-foreground">Limit minus pending and completed purchases</p></div>

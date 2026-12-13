@@ -19,24 +19,26 @@ export const whopMethodLabel = (type: string | null | undefined) => (type ? METH
 
 /** A real card belongs to a business when its Whop name ends with that business's tag. */
 const tag = (uid: string) => ` · LV-${uid}`;
-export const whopCardName = (label: string, uid: string, requestKey?: string) => `${label.trim().slice(0, 40)}${requestKey ? ` · R-${requestKey}` : ""}${tag(uid)}`;
+export const whopCardName = (label: string, uid: string, requestKey?: string) => `${label.trim().slice(0, 40)}${requestKey ? ` · R-${requestKey.slice(0, 8)}` : ""}${tag(uid)}`;
 export const ownsWhopCard = (name: string | null | undefined, uid: string) => !!uid && !!name && name.endsWith(tag(uid));
 export const whopCardLabel = (name: string | null | undefined) => (name ?? "").replace(/ · LV-.*$/, "").replace(/ · R-.*$/, "");
 
-/** loaded is the card's spend limit; a frozen card reserves no funds until it is unfrozen. */
+/** loaded is the card's spend limit; the first CARD_BASE dollars come from the platform, not the user. */
 export type CardMoney = { loaded: number; spent: number; canceled: boolean; frozen?: boolean };
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** What a card still holds: the money loaded on it minus what it has spent. */
-export const cardBalance = (c: CardMoney) => (c.canceled || c.frozen ? 0 : Math.max(0, cents(c.loaded - c.spent)));
+export const cardBalance = (c: CardMoney) => (c.canceled ? 0 : Math.max(0, cents(c.loaded - c.spent)));
 
 /** USD a business can still load on cards: what buyers paid it, minus money sitting on or spent by its cards. */
 export function availableForCards(paidUsd: number, cards: CardMoney[]): number {
-  const committed = cards.reduce((sum, c) => sum + (c.canceled || c.frozen ? c.spent : Math.max(c.loaded, c.spent)), 0);
+  const committed = cards.reduce((sum, c) => sum + (c.canceled ? Math.max(0, c.spent - CARD_BASE) : Math.max(0, Math.max(c.loaded, c.spent) - CARD_BASE)), 0);
   return Math.max(0, cents(paidUsd - committed));
 }
 
 export const MIN_CARD_LOAD = 1;
+/** Whop's minimum spend limit, covered by the platform so every card can start active with no user funds. */
+export const CARD_BASE = 1;
 
 /** Why a top up or pull out is refused, or null when it may go ahead. */
 export function cardFundingError(direction: "topup" | "pullout", amount: number, card: CardMoney, available: number): string | null {
@@ -53,6 +55,6 @@ export const chargeInput = z.object({ slug: slugSchema, token: z.string().regex(
 export const paymentIdSchema = z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/);
 export const cardIdSchema = z.string().regex(/^icrd_[A-Za-z0-9]{6,40}$/);
 const money = z.number().positive().max(100000);
-export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: z.number().min(MIN_CARD_LOAD).max(100000).multipleOf(0.01), key: z.uuid() });
+export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: z.number().nonnegative().max(100000).multipleOf(0.01), key: z.uuid() });
 export const depositChargeInput = z.object({ amount: money.multipleOf(0.01), currency: z.string().length(3).refine(canChargeIn, "Whop does not accept this currency"), token: chargeInput.shape.token, email: chargeInput.shape.email });
 export const fundCardInput = z.object({ id: cardIdSchema, direction: z.enum(["topup", "pullout"]), amount: money });

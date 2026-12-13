@@ -1,5 +1,5 @@
 # Payment integration
-- Whop requires card spend limits of at least $1; a spend limit is not a deposit. Cards whose limit the confirmed USD earnings do not cover are created frozen, and unfreezing re-freezes if funds are short. Why: an unfunded card must never spend the owner's unrestricted Whop balance.
+- Cards are created active: Whop needs a $1 minimum limit (CARD_BASE), covered by the platform; anything above it is the user's top up, deducted from all their Whop-confirmed balances converted to USD. Why: owner wants every card usable without funds while user money stays bounded by their balance.
 - Whop deposits are authenticated server-side charges tagged with the Firebase owner and deposit kind; read back provider status before adding them to the displayed ledger. Why: an accepted response or browser input is not credit.
 - The payment page selects currency-matched account-enabled pawaPay networks or Whop's live method matrix; public mobile link charges read price and owner server-side and require explicit buyer confirmation. Why: neither a buyer nor a catalogue guess may set price or mark a payment successful.
 - Real-card lists and details are sourced from owner-scoped Whop responses; Firestore virtual_cards only stores optional display designs. Why: a failed design save must not hide an issued card or create fake credentials.

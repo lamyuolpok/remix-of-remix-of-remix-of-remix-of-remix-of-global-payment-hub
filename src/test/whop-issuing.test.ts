@@ -42,7 +42,7 @@ describe("real Whop issuing", () => {
     const r = await issueCard(session, input);
     expect(r.id).toBe(created.id);
     expect(r.issued).toBe(true);
-    expect(posts).toEqual([{ account_id: WHOP_ACCOUNT_ID, assigned_user_id: "user_platformOwner", name: created.name, spend_limit: 10, spend_limit_frequency: "one_time" }]);
+    expect(posts).toEqual([{ account_id: WHOP_ACCOUNT_ID, assigned_user_id: "user_platformOwner", name: created.name, spend_limit: 11, spend_limit_frequency: "one_time" }]);
   });
   it("refuses unverified businesses before issuing anything", async () => {
     verified = false;
@@ -67,19 +67,21 @@ describe("real Whop issuing", () => {
     expect(r.issued).toBe(false);
     expect(r.status).toBe("pending");
   });
-  it("rejects spend limits below $1 before a request reaches Whop", () => {
-    expect(issueCardInput.safeParse({ ...input, amount: 0 }).success).toBe(false);
-    expect(issueCardInput.safeParse({ ...input, amount: 1.005 }).success).toBe(false);
-    expect(issueCardInput.safeParse({ ...input, amount: 1 }).success).toBe(true);
-  });
-  it("creates a card with a spend limit even with zero funds, frozen until funded", async () => {
+  it("creates an active card with zero funds, using Whop's $1 base limit", async () => {
     paid = 0;
-    const r = await issueCard(session, { ...input, amount: 500 });
+    const r = await issueCard(session, { ...input, amount: 0 });
     expect(r.id).toBe(created.id);
-    expect(posts[0]?.["spend_limit"]).toBe(500);
-    expect(frozen).toBe(true);
-    expect(r.status).toBe("frozen");
-    expect(r.balance).toBe(0);
+    expect(posts[0]?.["spend_limit"]).toBe(1);
+    expect(frozen).toBe(false);
+  });
+  it("adds the requested top up on top of the base limit", async () => {
+    await issueCard(session, { ...input, amount: 10 });
+    expect(posts[0]?.["spend_limit"]).toBe(11);
+  });
+  it("refuses a top up larger than the balance", async () => {
+    paid = 9;
+    await expect(issueCard(session, input)).rejects.toThrow("Not enough funds");
+    expect(posts).toHaveLength(0);
   });
 });
 

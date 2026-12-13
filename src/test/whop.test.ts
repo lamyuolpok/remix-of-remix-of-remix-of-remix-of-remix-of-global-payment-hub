@@ -28,9 +28,9 @@ describe("real cards", () => {
     expect(cardBalance(card)).toBe(25);
     expect(cardBalance({ ...card, canceled: true })).toBe(0);
   });
-  it("money loaded on cards is no longer available, and a cancelled card releases what it did not spend", () => {
-    expect(availableForCards(100, [card])).toBe(60);
-    expect(availableForCards(100, [{ ...card, canceled: true }])).toBe(85);
+  it("money loaded on cards is no longer available (beyond the $1 platform base), and a cancelled card releases what it did not spend", () => {
+    expect(availableForCards(100, [card])).toBe(61);
+    expect(availableForCards(100, [{ ...card, canceled: true }])).toBe(86);
     expect(availableForCards(10, [card])).toBe(0);
   });
   it("refuses a top up above the available balance", () => {

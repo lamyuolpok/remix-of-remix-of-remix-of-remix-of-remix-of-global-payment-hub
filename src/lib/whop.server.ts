@@ -1,5 +1,5 @@
 import { firebaseConfig } from "./firebase-config";
-import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, MIN_CARD_LOAD, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, type CardMoney } from "./whop";
+import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, CARD_BASE, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, type CardMoney } from "./whop";
 
 type Json = Record<string, unknown>;
 type Session = { uid: string; token: string };
@@ -119,6 +119,22 @@ export async function linkPayments(s: Session) {
 type Card = { id: string; name: string | null; status: string | null; issued: boolean; last4: string | null; expiration_month: string | null; expiration_year: string | null; limit: { amount: number; frequency: string } | null; created_at: string | null; secrets?: { card_number: string; cvc: string; name_on_card: string | null } | null };
 type CardTx = { id: string; card_id: string; usd_amount: number | null; local_amount: number | null; currency: string | null; merchant_name: string | null; status: string; created_at: string };
 
+/** USD value of one unit of each currency, from a public rates feed. */
+async function usdRates(): Promise<Record<string, number>> {
+  const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal: AbortSignal.timeout(10000) });
+  const j = res.ok ? ((await res.json()) as { rates?: Record<string, number> }) : {};
+  if (!j.rates) throw new Error("Exchange rates are unavailable right now. Try again shortly.");
+  return j.rates;
+}
+async function paidInUsd(payments: Payment[]) {
+  const rates = payments.some((p) => p.currency.toLowerCase() !== "usd") ? await usdRates() : {};
+  return payments.reduce((sum, p) => {
+    const net = Number(p.total.amount) - refunded(p), cur = p.currency.toUpperCase();
+    const rate = cur === "USD" ? 1 : rates[cur];
+    return rate ? sum + net / rate : sum;
+  }, 0);
+}
+
 const ownerQ = `account_id=${WHOP_ACCOUNT_ID}`;
 async function cardSpend(ids: string[]) {
   const spent = new Map<string, number>(), rows: CardTx[] = [];
@@ -143,9 +159,10 @@ async function wallet(s: Session) {
   const all = ((await whop(`/cards?${ownerQ}`)) as { data?: Card[] }).data ?? [];
   const cards = all.filter((c) => ownsWhopCard(c.name, s.uid));
   const [{ spent, rows }, payments] = await Promise.all([cardSpend(cards.map((c) => c.id)), ownerPayments(s.uid)]);
-  const paidUsd = payments.filter((p) => p.currency === "usd").reduce((sum, p) => sum + Number(p.total.amount) - refunded(p), 0);
+  // Balances in every currency count, converted to USD at today's rate.
+  const paidUsd = Math.floor((await paidInUsd(payments)) * 100) / 100;
   const withMoney = cards.map((c) => ({ card: c, money: money(c, spent.get(c.id) ?? 0) }));
-  const committed = withMoney.reduce((sum, c) => sum + (c.money.canceled ? c.money.spent : Math.max(c.money.loaded, c.money.spent)), 0);
+  const committed = withMoney.reduce((sum, c) => sum + Math.max(0, (c.money.canceled ? c.money.spent : Math.max(c.money.loaded, c.money.spent)) - CARD_BASE), 0);
   return { cards: withMoney, rows, available: availableForCards(paidUsd, withMoney.map((c) => c.money)), overdrawn: committed - paidUsd > 0.001 };
 }
 const view = (c: Card, m: CardMoney) => ({ id: c.id, label: whopCardLabel(c.name), status: c.status ?? "pending", issued: c.issued, last4: c.last4, expiry: c.expiration_month && c.expiration_year ? `${c.expiration_month.padStart(2, "0")}/${c.expiration_year.slice(-2)}` : null, loaded: m.loaded, spent: m.spent, balance: cardBalance(m), created_at: c.created_at });
@@ -185,23 +202,21 @@ async function requireVerified(s: Session) {
 /** Issues a real card loaded from the business's USD balance. */
 export async function issueCard(s: Session, v: { label: string; amount: number; key: string }) {
   await requireVerified(s);
-  if (!Number.isFinite(v.amount) || v.amount < MIN_CARD_LOAD || Math.abs(v.amount * 100 - Math.round(v.amount * 100)) > 1e-6) throw new Error(`Enter a spend limit of at least $${MIN_CARD_LOAD}, with at most two decimal places`);
+  if (!Number.isFinite(v.amount) || v.amount < 0 || Math.abs(v.amount * 100 - Math.round(v.amount * 100)) > 1e-6) throw new Error("Enter a top up of zero or more, with at most two decimal places");
   const before = await wallet(s);
   const name = whopCardName(v.label, s.uid, v.key);
-  // Reopening an uncertain request must find its real card.
   const existing = before.cards.find((x) => x.card.name === name);
   if (existing) return { ...view(existing.card, existing.money), holder: null };
+  if (v.amount > before.available) throw new Error("Not enough funds in your balance for this top up");
   const owner = ((await whop("/accounts/me")) as { owner?: { id?: string; name?: string } }).owner;
   if (!owner?.id) throw new Error("Card issuing is not set up on the Whop account.");
-  const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name, spend_limit: v.amount, spend_limit_frequency: "one_time" } })) as unknown as Card;
+  // Whop needs at least $1; that base is covered by the platform, the rest is the user's top up.
+  const limit = Math.round((CARD_BASE + v.amount) * 100) / 100;
+  const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name, spend_limit: limit, spend_limit_frequency: "one_time" } })) as unknown as Card;
   if (!c.id) throw new Error("Whop is still reviewing card issuing for this account. Try again later.");
-  // The spend limit is not a deposit: a card without funds behind it is created
-  // frozen and cannot spend until the business has enough balance to unfreeze it.
-  const unfunded = v.amount > before.available || (await wallet(s)).overdrawn;
-  if (unfunded) {
-    await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, frozen: true } });
-    const frozen = { ...c, status: "frozen" };
-    return { ...view(frozen, money(frozen, 0)), holder: owner.name ?? null };
+  if (v.amount > 0 && (await wallet(s)).overdrawn) {
+    await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, spend_limit: CARD_BASE, spend_limit_frequency: "one_time" } });
+    throw new Error("Not enough funds in your balance. The card was created without the top up.");
   }
   return { ...view(c, money(c, 0)), holder: owner.name ?? null };
 }
@@ -231,9 +246,10 @@ export async function setCardState(s: Session, id: string, action: "freeze" | "u
     await requireVerified(s);
   }
   await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, ...(action === "cancel" ? { canceled: true } : { frozen: action === "freeze" }) } });
+  // A card whose limit is not covered by the user's balance drops to what it already spent plus the platform base.
   if (action === "unfreeze" && (await wallet(s)).overdrawn) {
-    await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, frozen: true } });
-    throw new Error("Add funds to your USD balance to cover this card's spend limit before unfreezing it");
+    const spent = (await mine(s, id)).money.spent;
+    await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, spend_limit: Math.round((spent + CARD_BASE) * 100) / 100, spend_limit_frequency: "one_time" } });
   }
   return { ok: true };
 }
