@@ -24,9 +24,9 @@ export function prepareInsert(table: string, uid: string, v: Row, admin: boolean
     r["status"] = v["kind"] === "payin" || methodType(String(v["method"])) === "mobile" ? "successful" : "with bank";
   }
   if (table === "virtual_cards") {
-    const num = "4" + Array.from({ length: 15 }, () => Math.floor(Math.random() * 10)).join("");
-    const exp = new Date(); exp.setFullYear(exp.getFullYear() + 3);
-    Object.assign(r, { number: num, last4: num.slice(-4), expiry: `${String(exp.getMonth() + 1).padStart(2, "0")}/${String(exp.getFullYear()).slice(-2)}`, frozen: false, currency: v["currency"] ?? "USD", template: v["template"] ?? "indigo", spend_limit: v["spend_limit"] ?? 1000 });
+    // Real cards are issued by Whop on the server; this record only keeps the name and design.
+    if (!/^icrd_/.test(String(v["whop_id"] ?? ""))) throw new Error("Cards are issued from the Cards page");
+    Object.assign(r, { last4: String(v["last4"] ?? ""), frozen: false, currency: "USD", template: v["template"] ?? "indigo", spend_limit: v["spend_limit"] ?? 0 });
   }
   if (table === "payment_links") Object.assign(r, { slug: hex(10), active: true, methods: v["methods"] ?? [], currency: v["currency"] ?? "USD" });
   if (table === "webhook_endpoints") Object.assign(r, { secret: "whsec_" + hex(32), active: true, events: v["events"] ?? [] });

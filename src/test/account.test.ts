@@ -47,4 +47,8 @@ describe("business verification steps", () => {
     expect(verificationStepError(1, { ...owner, owner_dob: young })).toContain("18");
     expect(verificationStepError(1, owner)).toBe("");
   });
+  it("names the first missing answer on an untouched step", () => {
+    expect(verificationStepError(0, {})).toBe("Enter the registered business name.");
+    expect(verificationStepError(1, {})).toBe("Enter the owner's full name.");
+  });
 });

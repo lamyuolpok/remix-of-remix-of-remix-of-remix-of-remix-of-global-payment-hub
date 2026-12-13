@@ -71,8 +71,9 @@ export type VerificationDetails = Partial<Record<string, string>>;
 
 /** What is still missing on one step (0 business, 1 owner, 2 documents); empty when the step is complete. */
 export function verificationStepError(step: number, v: VerificationDetails): string {
-  if (step === 0) return businessStep.safeParse(v).error?.issues[0]?.message ?? "";
-  if (step === 1) return ownerStep.safeParse(v).error?.issues[0]?.message ?? "";
+  // An untouched field counts as empty, so the owner sees the step's own message for it.
+  if (step === 0) return businessStep.safeParse({ legal_name: "", business_type: "", registration_number: "", address: "", city: "", ...v }).error?.issues[0]?.message ?? "";
+  if (step === 1) return ownerStep.safeParse({ owner_name: "", owner_dob: "", id_type: "", id_number: "", ...v }).error?.issues[0]?.message ?? "";
   if (step === 2) {
     const missing = VERIFICATION_DOCS.find(([kind]) => !v[`doc_${kind}`]);
     return missing ? `Upload: ${missing[1]}.` : "";

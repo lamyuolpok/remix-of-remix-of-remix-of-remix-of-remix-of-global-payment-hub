@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { publicDb } from "@/lib/db";
 import { linkMethods, unlockedFiles } from "@/lib/payments";
 
@@ -35,28 +34,15 @@ export async function getPayLink(slug: string) {
   };
 }
 
-const paySchema = z.object({
-  slug: z.string().regex(/^[a-z0-9]{4,32}$/), method: z.string().min(1).max(40),
-  name: z.string().trim().min(2).max(80), email: z.string().trim().email().max(120), account: z.string().trim().max(60).optional(),
-});
-
-/** Records a pay-in for the link owner and returns download links for paid content. */
-export async function payLink(input: z.input<typeof paySchema>) {
-  const data = paySchema.parse(input);
-  const link = await find(data.slug);
-  if (!link || !link.active) throw new Error("This payment link is no longer available");
-  if (!linkMethods(link.methods).includes(data.method)) throw new Error("This payment method is not accepted here");
-  const counterparty = [data.name, data.email, data.account].filter(Boolean).join(" · ");
-  const reference = "TX" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
-  const { error } = await publicDb.from("transactions").insert({ user_id: link.user_id, kind: "payin", method: data.method, amount: link.amount, currency: link.currency, counterparty, card_id: null, status: "successful", reference });
-  if (error) throw new Error("Payment could not be recorded");
+/** Download links for a link's paid content. Call only after the server confirms the payment. */
+export async function unlockLinkFiles(slug: string) {
+  const link = await find(slug);
   const files: { name: string; url: string }[] = [];
-  if (link.content_id) {
-    for (const f of unlockedFiles(await items(link.user_id), link.content_id)) {
-      if (!f.storage_path) continue;
-      const { data: s } = await publicDb.storage.from("content").createSignedUrl(f.storage_path);
-      if (s) files.push({ name: f.name, url: s.signedUrl });
-    }
+  if (!link?.content_id) return files;
+  for (const f of unlockedFiles(await items(link.user_id), link.content_id)) {
+    if (!f.storage_path) continue;
+    const { data: s } = await publicDb.storage.from("content").createSignedUrl(f.storage_path);
+    if (s) files.push({ name: f.name, url: s.signedUrl });
   }
-  return { reference, files };
+  return files;
 }

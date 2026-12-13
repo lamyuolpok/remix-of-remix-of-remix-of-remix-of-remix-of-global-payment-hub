@@ -1,12 +1,22 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Smartphone, Landmark, CreditCard, Wallet, ShieldCheck, Lock, CheckCircle2, Download, FileText, Folder, BadgeCheck } from "lucide-react";
-import { getPayLink, payLink } from "@/lib/paylinks";
-import { fmt, methodType } from "@/lib/payments";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { z } from "zod";
+import { ShieldCheck, Lock, CheckCircle2, Clock, Download, FileText, Folder, XCircle } from "lucide-react";
+import { getPayLink, unlockLinkFiles } from "@/lib/paylinks";
+import { fmt } from "@/lib/payments";
+import { canChargeIn, paymentIdSchema } from "@/lib/whop";
+import { payLinkState } from "@/lib/whop.functions";
 import { Logo } from "@/components/logo";
+import { VerifiedBadge } from "@/components/verified-badge";
+import { FormSkeleton } from "@/components/skeletons";
+
+// The secure payment fields only run in the browser.
+const WhopCheckout = lazy(() => import("@/components/whop-checkout"));
 
 export const Route = createFileRoute("/pay/$slug")({
-  // Links live in this browser's mock storage, so the page loads in the browser.
+  // Whop adds payment and status when a buyer returns from a bank step.
+  validateSearch: z.object({ payment: z.string().optional(), status: z.string().optional(), client_secret: z.string().optional() }),
+  // Links are read with the browser's database client, so the page loads in the browser.
   ssr: false,
   loader: ({ params }) => getPayLink(params.slug),
   head: ({ loaderData }) => {
@@ -14,101 +24,129 @@ export const Route = createFileRoute("/pay/$slug")({
     const d = loaderData ? `Pay ${fmt(loaderData.amount, loaderData.currency)} securely to ${loaderData.business} with Livra Payment.` : "This Livra Payment link is not available.";
     return { meta: [{ title: t }, { name: "description", content: d }, { property: "og:title", content: t }, { property: "og:description", content: d }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] };
   },
+  pendingComponent: () => <main className="grid min-h-screen place-items-center bg-card p-6"><div className="w-full max-w-md"><FormSkeleton /></div></main>,
+  errorComponent: Unavailable,
+  notFoundComponent: Unavailable,
   component: PayPage,
 });
 
-const ICON = { mobile: Smartphone, bank: Landmark, card: CreditCard, other: Wallet };
-
-function PayPage() {
-  const link = Route.useLoaderData();
-  const { slug } = Route.useParams();
-  const [method, setMethod] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [done, setDone] = useState<{ reference: string; files: { name: string; url: string }[] } | null>(null);
-
-  if (!link) return (
+function Unavailable() {
+  return (
     <main className="grid min-h-screen place-items-center bg-background p-6 text-center">
       <div><h1 className="text-2xl font-bold">This payment link is unavailable</h1><p className="mt-2 text-muted-foreground">It may have been switched off by the business.</p><Link to="/" className="mt-6 inline-flex rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground">Go to Livra Payment</Link></div>
     </main>
   );
-  const type = method ? methodType(method) : null;
-  const accountLabel = type === "mobile" ? "Mobile money number" : type === "bank" ? "Bank account / reference" : type === "card" ? "Last 4 digits of card" : "Account reference";
+}
 
-  async function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    if (!method) { setErr("Choose how you want to pay"); return; }
-    if (type === "card" && !/^\d{4}$/.test(f["account"] ?? "")) { setErr("Enter only the last 4 digits of your card"); return; }
-    setErr(""); setBusy(true);
-    try { setDone(await payLink({ slug, method, name: f["name"] ?? "", email: f["email"] ?? "", account: f["account"] ?? "" })); }
-    catch (x) { setErr(x instanceof Error ? x.message : "Payment failed"); }
-    finally { setBusy(false); }
-  }
+type Result = { state: "paid" | "pending" | "failed" | "checking"; reference: string; message?: string };
+
+function PayPage() {
+  const link = Route.useLoaderData();
+  const { slug } = Route.useParams();
+  const back = Route.useSearch();
+  const returned = paymentIdSchema.safeParse(back.payment).success ? back.payment : undefined;
+  const [result, setResult] = useState<Result | null>(returned ? { state: "checking", reference: returned } : null);
+  const [files, setFiles] = useState<{ name: string; url: string }[]>([]);
+
+  // A buyer who comes back from a bank step: the address bar is never proof, so ask the server.
+  useEffect(() => {
+    if (!returned) return;
+    let live = true, tries = 0;
+    const check = () => payLinkState({ data: { slug, id: returned } }).then((s) => {
+      if (!live) return;
+      if (s.state === "pending" && ++tries < 8) { setTimeout(check, 2000); return; }
+      setResult({ state: s.state, reference: s.reference, message: s.message });
+    }).catch(() => { if (live) setResult({ state: "failed", reference: returned }); });
+    check();
+    return () => { live = false; };
+  }, [returned, slug]);
+  // Files unlock only once the server has confirmed the payment.
+  const paid = result?.state === "paid";
+  useEffect(() => { if (paid) unlockLinkFiles(slug).then(setFiles).catch(() => setFiles([])); }, [paid, slug]);
+
+  if (!link) return <Unavailable />;
+  const price = fmt(link.amount, link.currency);
+  const pill = "absolute h-24 rotate-[-38deg] rounded-full";
 
   return (
-    <main className="min-h-screen bg-background">
-      <div className="mx-auto grid max-w-6xl gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10 lg:py-12">
-        <section className="relative overflow-hidden rounded-3xl bg-auth-panel p-6 text-primary-foreground sm:p-10">
-          <Logo framed />
-          <p className="mt-10 text-sm uppercase tracking-widest opacity-80">You are paying</p>
-          <h1 className="mt-2 flex items-center gap-2 text-2xl font-bold sm:text-3xl">{link.business}{link.verified && <BadgeCheck className="h-6 w-6 text-accent" aria-label="Verified business" />}</h1>
-          <div className="mt-8 rounded-2xl bg-background/10 p-5 backdrop-blur">
-            <p className="text-sm opacity-80">{link.title}</p>
-            <p className="mt-1 text-4xl font-bold tracking-tight">{fmt(link.amount, link.currency)}</p>
-            {link.description && <p className="mt-3 text-sm leading-relaxed opacity-90">{link.description}</p>}
+    <div className="min-h-screen bg-card font-sans">
+      <div className="grid min-h-screen w-full gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-0 lg:p-4">
+        <aside className="bg-auth-panel relative flex flex-col gap-8 overflow-hidden rounded-3xl p-6 text-primary-foreground sm:p-10 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:overflow-y-auto">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+            <span className={`${pill} -top-6 right-40 w-80 bg-primary-foreground/10`} />
+            <span className={`${pill} top-10 -right-16 w-96 bg-primary/70`} />
+            <span className={`${pill} -bottom-10 right-6 w-72 bg-primary-foreground/10`} />
+            <span className={`${pill} -bottom-16 -right-20 w-72 bg-primary/60`} />
           </div>
-          {link.content && (
-            <div className="mt-5 rounded-2xl bg-background/10 p-5">
-              <p className="flex items-center gap-2 font-semibold">{link.content.kind === "folder" ? <Folder className="h-4 w-4" /> : <FileText className="h-4 w-4" />}{link.content.name}</p>
-              <p className="mt-1 text-xs opacity-80">{link.content.files.length} file{link.content.files.length === 1 ? "" : "s"} unlocked after payment</p>
-              <ul className="mt-3 max-h-40 space-y-1 overflow-auto text-sm">{link.content.files.map((f, i) => <li key={i} className="flex items-center gap-2 truncate opacity-90"><Lock className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{f.name}</span></li>)}</ul>
-            </div>
-          )}
-          <p className="mt-8 flex items-center gap-2 text-xs opacity-80"><ShieldCheck className="h-4 w-4" />Secured by Livra Payment</p>
-        </section>
-
-        <section className="rounded-3xl bg-card p-6 sm:p-8">
-          {done ? (
-            <div className="text-center">
-              <CheckCircle2 className="mx-auto h-14 w-14 text-primary" />
-              <h2 className="mt-4 text-2xl font-bold">Payment successful</h2>
-              <p className="mt-1 text-muted-foreground">{fmt(link.amount, link.currency)} paid to {link.business}</p>
-              <p className="mt-3 inline-flex rounded-full bg-secondary px-3 py-1 font-mono text-xs">Ref {done.reference}</p>
-              {done.files.length > 0 && (
-                <div className="mt-6 text-left"><h3 className="font-semibold">Your files</h3><p className="text-xs text-muted-foreground">Links work for 24 hours.</p>
-                  <ul className="mt-3 divide-y divide-border rounded-[8px] border border-border">{done.files.map((f, i) => (
-                    <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3"><span className="truncate text-sm">{f.name}</span><a href={f.url} className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"><Download className="h-3.5 w-3.5" />Download</a></li>
-                  ))}</ul></div>
+          <Logo framed className="relative self-start" />
+          <div className="relative w-full max-w-md lg:mx-auto lg:my-auto">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-primary-foreground/80">Pay <span className="font-semibold text-primary-foreground">{link.business}</span>{link.verified && <VerifiedBadge className="h-4 w-4" />}</p>
+            <p className="mt-3 break-words text-4xl font-extrabold tracking-tight sm:text-5xl">{price}</p>
+            <div className="mt-8 space-y-3 border-t border-primary-foreground/20 pt-6 text-sm">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4"><div className="min-w-0"><p className="font-semibold">{link.title}</p>{link.description && <p className="mt-1 leading-relaxed text-primary-foreground/75">{link.description}</p>}</div><p className="font-semibold">{price}</p></div>
+              {link.content && (
+                <div className="rounded-xl bg-background/10 p-4">
+                  <p className="flex items-center gap-2 font-semibold">{link.content.kind === "folder" ? <Folder className="h-4 w-4 shrink-0" /> : <FileText className="h-4 w-4 shrink-0" />}<span className="truncate">{link.content.name}</span></p>
+                  <p className="mt-1 text-xs text-primary-foreground/75">{link.content.files.length} file{link.content.files.length === 1 ? "" : "s"} unlocked after payment</p>
+                  <ul className="mt-3 max-h-36 space-y-1 overflow-auto">{link.content.files.map((f, i) => <li key={i} className="flex items-center gap-2 text-primary-foreground/90"><Lock className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{f.name}</span></li>)}</ul>
+                </div>
               )}
+              <div className="flex justify-between border-t border-primary-foreground/20 pt-3 text-base font-semibold"><span>Total due</span><span>{price}</span></div>
             </div>
-          ) : (
-            <form onSubmit={submit} className="space-y-6">
-              <div><h2 className="text-xl font-bold">Your information</h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <label className="text-sm">Full name<input name="name" required minLength={2} className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-ring" /></label>
-                  <label className="text-sm">Email<input name="email" type="email" required className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-ring" /></label>
-                </div>
-              </div>
-              <div><h2 className="text-xl font-bold">Amount</h2>
-                <div className="mt-3 flex items-baseline justify-between rounded-[8px] bg-secondary px-4 py-3"><span className="text-sm text-muted-foreground">{link.title}</span><span className="text-lg font-bold">{fmt(link.amount, link.currency)}</span></div>
-              </div>
-              <div><h2 className="text-xl font-bold">Payment method</h2>
-                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {link.methods.map((m) => { const I = ICON[methodType(m)]; return (
-                    <button type="button" key={m} onClick={() => setMethod(m)} aria-pressed={method === m}
-                      className={`flex min-h-20 flex-col items-start justify-between rounded-[8px] border p-3 text-left text-sm font-medium transition ${method === m ? "border-primary bg-primary/10 ring-2 ring-primary" : "border-border hover:border-primary/60"}`}>
-                      <I className="h-5 w-5 text-primary" />{m}
-                    </button>); })}
-                </div>
-              </div>
-              {method && <label className="block text-sm">{accountLabel}<input name="account" required inputMode={type === "card" || type === "mobile" ? "numeric" : "text"} maxLength={type === "card" ? 4 : 60} className="mt-1 w-full rounded-[6px] border border-input bg-background px-3 py-2.5 text-sm outline-hidden focus:ring-2 focus:ring-ring" /></label>}
-              {err && <p className="text-sm text-destructive">{err}</p>}
-              <button disabled={busy} className="w-full rounded-full bg-primary px-5 py-3.5 text-base font-semibold text-primary-foreground disabled:opacity-60">{busy ? "Processing…" : `Pay ${fmt(link.amount, link.currency)}`}</button>
-            </form>
-          )}
-        </section>
+          </div>
+          <p className="relative flex items-center gap-2 text-xs text-primary-foreground/80"><ShieldCheck className="h-4 w-4" />Secured by Livra Payment</p>
+        </aside>
+
+        <main className="flex flex-col items-center justify-center px-4 py-8 sm:px-8">
+          <div className="w-full max-w-md">
+            {result ? <Outcome result={result} price={price} business={link.business} files={files} slug={slug} /> : !canChargeIn(link.currency) ? (
+              <div className="text-center"><h1 className="text-xl font-semibold">Card payments are not available in {link.currency} yet</h1><p className="mt-2 text-sm text-muted-foreground">Ask {link.business} for a link in another currency.</p></div>
+            ) : (
+              <>
+                <h1 className="text-xl font-semibold">Pay with card</h1>
+                <p className="mb-6 mt-1 text-sm text-muted-foreground">Card, Apple Pay and Google Pay are accepted.</p>
+                <Suspense fallback={<FormSkeleton />}>
+                  <WhopCheckout slug={slug} title={link.title} amount={link.amount} currency={link.currency} payLabel={`Pay ${price}`} onDone={(o) => setResult(o)} />
+                </Suspense>
+              </>
+            )}
+          </div>
+        </main>
       </div>
-    </main>
+    </div>
+  );
+}
+
+function Outcome({ result, price, business, files, slug }: { result: Result; price: string; business: string; files: { name: string; url: string }[]; slug: string }) {
+  if (result.state === "checking") return <div role="status" aria-label="Confirming your payment"><FormSkeleton /></div>;
+  if (result.state === "failed") return (
+    <div className="text-center">
+      <XCircle className="mx-auto h-14 w-14 text-destructive" />
+      <h1 className="mt-4 text-2xl font-bold">Your payment did not go through</h1>
+      <p className="mt-1 text-muted-foreground">{result.message || "No money was taken. You can try again with another payment method."}</p>
+      <Link to="/pay/$slug" params={{ slug }} search={{}} reloadDocument className="mt-6 inline-flex rounded-[8px] bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground">Try again</Link>
+    </div>
+  );
+  if (result.state === "pending") return (
+    <div className="text-center">
+      <Clock className="mx-auto h-14 w-14 text-primary" />
+      <h1 className="mt-4 text-2xl font-bold">Confirming your payment</h1>
+      <p className="mt-1 text-muted-foreground">Your payment is still being processed. A receipt will be emailed to you once it is confirmed.</p>
+      <p className="mt-3 inline-flex rounded-full bg-secondary px-3 py-1 font-mono text-xs">Ref {result.reference}</p>
+    </div>
+  );
+  return (
+    <div className="text-center">
+      <CheckCircle2 className="mx-auto h-14 w-14 text-primary" />
+      <h1 className="mt-4 text-2xl font-bold">Payment successful</h1>
+      <p className="mt-1 text-muted-foreground">{price} paid to {business}</p>
+      <p className="mt-3 inline-flex rounded-full bg-secondary px-3 py-1 font-mono text-xs">Ref {result.reference}</p>
+      {files.length > 0 && (
+        <div className="mt-6 text-left"><h2 className="font-semibold">Your files</h2><p className="text-xs text-muted-foreground">Links work for 24 hours.</p>
+          <ul className="mt-3 divide-y divide-border rounded-[8px] border border-border">{files.map((f, i) => (
+            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3"><span className="truncate text-sm">{f.name}</span><a href={f.url} className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"><Download className="h-3.5 w-3.5" />Download</a></li>
+          ))}</ul></div>
+      )}
+    </div>
   );
 }

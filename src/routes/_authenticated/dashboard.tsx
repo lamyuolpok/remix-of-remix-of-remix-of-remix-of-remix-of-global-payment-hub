@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import {
-  Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Wallet, Zap, CreditCard, Settings, LogOut, Lock, ShieldCheck, Smartphone, Landmark, Snowflake, Download, Palette, Upload, 
+  Users, ArrowDownLeft, ArrowUpRight, ArrowRight, Plus, Wallet, Zap, CreditCard, Settings, LogOut, Lock, ShieldCheck, Eye, EyeOff, Smartphone, Landmark, Snowflake, Download, Palette, Upload, 
 } from "lucide-react";
 import { PawaPayMoney, RequestPage, Settlement, WithdrawMoney } from "@/components/pawapay-payments";
 import { DetailsPage } from "@/components/details-page";
@@ -15,11 +15,11 @@ import { ContentLibrary, PaymentLinks } from "@/components/sell";
 import { SIDEBAR_ICONS } from "@/components/sidebar-icons";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
-import { PhoneInput } from "@/components/phone-input";
 import { Logo } from "@/components/logo";
-import { toE164 } from "@/lib/phone";
 import { supabase } from "@/lib/db";
-import { CARD_TEMPLATES, cardBackground, cardFunds, fundedWallets } from "@/lib/cards";
+import { CARD_TEMPLATES, cardBackground, cardNumberText, fundedWallets } from "@/lib/cards";
+import { MIN_CARD_LOAD, cardFundingError } from "@/lib/whop";
+import { fundRealCard, getLinkPayments, getRealCard, getRealCards, issueRealCard, setRealCardState } from "@/lib/whop.functions";
 import { convert, UTILITY_TYPES, utilitiesFor, mergePriceList, utilityPriceList } from "@/lib/payments";
 import { COUNTRIES, CURRENCIES, canMoveMoneyOut, RATES, filterTransactions, fmt, methodType, settlement, totalIn, transactionsCsv, walletBalances, type MethodType } from "@/lib/payments";
 import { Button } from "@/components/ui/button";
@@ -79,9 +79,10 @@ function useTx() {
   return useQuery({
     queryKey: ["transactions"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("transactions").select("*").order("created_at", { ascending: false });
+      // Card and wallet payments on payment links are confirmed by Whop on the server.
+      const [{ data, error }, paid] = await Promise.all([supabase.from("transactions").select("*").order("created_at", { ascending: false }), getLinkPayments().catch(() => [] as Tx[])]);
       if (error) throw error;
-      return (data ?? []) as Tx[];
+      return [...paid, ...((data ?? []) as Tx[])].sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
   });
 }
@@ -121,14 +122,16 @@ function useWallets() {
 function useBalances(): [string, number][] {
   const tx = useTx();
   const wallets = useWallets();
-  const transfers = useCardTransfers();
+  const real = useRealCards();
   const allowed = useBalanceCurrencies();
   return useMemo(() => {
-    if (!tx.data || !wallets.data || !transfers.data) return [];
-    const b = fundedWallets(walletBalances(tx.data, wallets.data), transfers.data);
+    if (!tx.data || !wallets.data) return [];
+    // Money loaded on real cards (or already spent by them) has left the USD wallet.
+    const onCards = (real.data?.cards ?? []).map((c) => ({ card_id: c.id, direction: "topup", amount: c.status === "canceled" ? c.spent : Math.max(c.loaded, c.spent), currency: "USD" })).filter((t) => t.amount > 0);
+    const b = fundedWallets(walletBalances(tx.data, wallets.data), onCards);
     const supported = b.filter(([c]) => allowed.includes(c));
     return supported.length ? supported : [["USD", 0]];
-  }, [tx.data, wallets.data, transfers.data, allowed]);
+  }, [tx.data, wallets.data, real.data, allowed]);
 }
 
 function AddWallet() {
@@ -762,9 +765,9 @@ function Overview({ verified }: { verified: boolean }) {
   );
 }
 
-function TxTable({ rows, empty }: { rows: Tx[]; empty?: string | undefined }) {
+function TxTable({ rows, empty, loading: busy = false }: { rows: Tx[]; empty?: string | undefined; loading?: boolean }) {
   const navigate = Route.useNavigate();
-  const loading = useTx().isPending;
+  const loading = useTx().isPending || busy;
   if (loading) return <TableSkeleton />;
   if (rows.length === 0) return <p className="py-8 text-center text-sm text-muted-foreground">{empty ?? "No transactions yet."}</p>;
   const open = (id: string) => void navigate({ to: ".", search: (prev) => ({ ...prev, tx: id }) });
@@ -850,60 +853,54 @@ function Exchange() {
 }
 
 const CARD_VIEWS = [["overview", "Overview"], ["list", "Cards"]] as const;
-type VCard = { id: string; label: string; holder_name: string | null; phone: string | null; email: string | null; billing_country: string | null; billing_city: string | null; billing_address: string | null; postal_code: string | null; last4: string; spend_limit: number; currency: string; frozen: boolean; template: string; color: string | null; bg_image: string | null; logo_url: string | null; created_at: string };
+type VCard = { id: string; label: string; holder_name: string | null; phone: string | null; email: string | null; billing_country: string | null; billing_city: string | null; billing_address: string | null; postal_code: string | null; last4: string; spend_limit: number; currency: string; frozen: boolean; template: string; color: string | null; bg_image: string | null; logo_url: string | null; created_at: string; whop_id?: string | null };
 
 function useCards() {
   return useQuery({ queryKey: ["cards"], queryFn: async () => { const { data, error } = await supabase.from("virtual_cards").select("*").order("created_at"); if (error) throw error; return (data ?? []) as VCard[]; } });
 }
 
-function useCardTransfers() {
-  return useQuery({ queryKey: ["card-transfers"], queryFn: async () => {
-    const { data, error } = await supabase.from("card_transfers").select("id,card_id,direction,amount,currency,reference,created_at").order("created_at", { ascending: false });
-    if (error) throw error;
-    return data ?? [];
-  } });
+/** Real cards live at Whop; the server only returns the ones this business issued. */
+function useRealCards() {
+  return useQuery({ queryKey: ["real-cards"], queryFn: () => getRealCards() });
 }
+type RealCard = Awaited<ReturnType<typeof getRealCard>>;
 
-function CardFunding({ c, balance }: { c: VCard; balance: number }) {
+function CardFunding({ c, real }: { c: VCard; real: RealCard }) {
   const qc = useQueryClient();
-  const profile = useProfile();
-  const wallets = useBalances();
   const [direction, setDirection] = useState<"topup" | "pullout" | null>(null);
   const [amount, setAmount] = useState("");
-  const verified = canMoveMoneyOut(profile.data?.verification_status);
-  const available = direction === "topup" ? wallets.find(([currency]) => currency === c.currency)?.[1] ?? 0 : balance;
+  const available = direction === "topup" ? real.available : real.balance;
   const transfer = useMutation({
     mutationFn: async () => {
       if (!direction) throw new Error("Choose a transfer action");
-      const value = Number(amount);
-      if (!Number.isFinite(value) || value <= 0 || Math.abs(value * 100 - Math.round(value * 100)) > 0.000001) throw new Error("Enter a positive amount with at most two decimal places");
-      const { error } = await supabase.rpc("transfer_card_funds", { p_card_id: c.id, p_direction: direction, p_amount: value });
-      if (error) throw error;
+      const refused = cardFundingError(direction, Number(amount), { loaded: real.loaded, spent: real.spent, canceled: real.status === "canceled" }, real.available);
+      if (refused) throw new Error(refused);
+      return fundRealCard({ data: { id: real.id, direction, amount: Number(amount) } });
     },
     onSuccess: async () => {
       toast.success(direction === "topup" ? "Card topped up" : "Funds returned to your balance");
       setDirection(null); setAmount("");
-      await Promise.all([qc.invalidateQueries({ queryKey: ["card-transfers"] }), qc.invalidateQueries({ queryKey: ["transactions"] }), qc.invalidateQueries({ queryKey: ["card-tx"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["real-card", real.id] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
     },
     onError: (e: Error) => toast.error(e.message),
   });
   return <>
     <div className="border-b border-border py-4">
       <p className="text-xs text-muted-foreground">Card balance</p>
-      <p className="mt-1 text-2xl font-semibold">{fmt(balance, c.currency)}</p>
+      <p className="mt-1 text-2xl font-semibold">{fmt(real.balance, "USD")}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{fmt(real.available, "USD")} available to load from card and wallet payments you received in USD.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button className="rounded-[6px]" onClick={() => { setAmount(""); setDirection("topup"); }}><Plus className="h-4 w-4" />Top up</Button>
-        <Button variant="outline" className="rounded-[6px]" onClick={() => { setAmount(""); setDirection("pullout"); }}><ArrowUpRight className="h-4 w-4" />Pull out to balance</Button>
+        <Button className="rounded-[6px]" disabled={real.status === "canceled"} onClick={() => { setAmount(""); setDirection("topup"); }}><Plus className="h-4 w-4" />Top up</Button>
+        <Button variant="outline" className="rounded-[6px]" disabled={real.status === "canceled"} onClick={() => { setAmount(""); setDirection("pullout"); }}><ArrowUpRight className="h-4 w-4" />Pull out to balance</Button>
       </div>
     </div>
     <Dialog open={direction !== null} onOpenChange={(open) => { if (!open && !transfer.isPending) setDirection(null); }}>
       <DialogContent className="w-[calc(100%_-_2rem)] rounded-[8px] sm:max-w-sm">
-        <DialogHeader><DialogTitle>{direction === "topup" ? "Top up card" : "Pull out to balance"}</DialogTitle><DialogDescription>{direction === "topup" ? `From your ${c.currency} wallet to ${c.label}.` : `From ${c.label} to your ${c.currency} wallet.`}</DialogDescription></DialogHeader>
-        {!verified ? <div className="space-y-3"><p className="text-sm text-muted-foreground">Verify your account before transferring card funds.</p><Button asChild><Link to="/dashboard" search={{ tab: "settings" }}><ShieldCheck />Verify account</Link></Button></div> : c.frozen ? <p className="text-sm text-muted-foreground">Unfreeze this card before transferring funds.</p> : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); transfer.mutate(); }}>
-          <p className="text-sm text-muted-foreground">Available {direction === "topup" ? "wallet" : "card"} balance <span className="font-semibold text-foreground">{fmt(available, c.currency)}</span></p>
-          <div><label htmlFor="card-transfer-amount" className="text-xs text-muted-foreground">Amount ({c.currency})</label><input id="card-transfer-amount" className={input} type="number" min="0.01" max={Math.max(0, available)} step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
-          <p className="text-xs text-muted-foreground">Transfers complete immediately.</p>
-          <Button type="submit" disabled={transfer.isPending || available <= 0} className="w-full rounded-[6px]">{transfer.isPending ? "Transferring…" : direction === "topup" ? "Confirm top up" : "Confirm pull out"}</Button>
+        <DialogHeader><DialogTitle>{direction === "topup" ? "Top up card" : "Pull out to balance"}</DialogTitle><DialogDescription>{direction === "topup" ? `From your USD balance to ${c.label}.` : `From ${c.label} to your USD balance.`}</DialogDescription></DialogHeader>
+        {real.status === "frozen" ? <p className="text-sm text-muted-foreground">Unfreeze this card before transferring funds.</p> : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); transfer.mutate(); }}>
+          <p className="text-sm text-muted-foreground">Available {direction === "topup" ? "to load" : "on card"} <span className="font-semibold text-foreground">{fmt(available, "USD")}</span></p>
+          <div><label htmlFor="card-transfer-amount" className="text-xs text-muted-foreground">Amount (USD)</label><input id="card-transfer-amount" className={input} type="number" min="0.01" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+          <Button type="submit" disabled={transfer.isPending} className="w-full rounded-[6px]">{transfer.isPending ? "Transferring…" : direction === "topup" ? "Confirm top up" : "Confirm pull out"}</Button>
         </form>}
       </DialogContent>
     </Dialog>
@@ -943,44 +940,36 @@ function Cards() {
 function IssueCard() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const real = useRealCards();
+  const available = real.data?.available ?? 0;
   const create = useMutation({
-    mutationFn: async (v: Record<string, string | number>) => { const { error } = await supabase.from("virtual_cards").insert(v as never); if (error) throw error; },
-    onSuccess: () => { toast.success("Virtual card issued"); setOpen(false); qc.invalidateQueries({ queryKey: ["cards"] }); },
+    mutationFn: async (v: { label: string; amount: number }) => {
+      // The card is issued by Whop first; our record only keeps its name and design.
+      const issued = await issueRealCard({ data: { ...v, key } });
+      const { error } = await supabase.from("virtual_cards").insert({ label: v.label, holder_name: issued.holder, whop_id: issued.id, last4: issued.last4 ?? "", spend_limit: v.amount, currency: "USD" } as never);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Card issued"); setOpen(false); qc.invalidateQueries({ queryKey: ["cards"] }); qc.invalidateQueries({ queryKey: ["real-cards"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
-  const fld = (name: string, label: string, props: Record<string, unknown> = {}) => (
-    <div><label className="text-xs text-muted-foreground" htmlFor={`c-${name}`}>{label}</label><input id={`c-${name}`} name={name} required className={input} {...props} /></div>
-  );
   return (
     <>
-      <Button onClick={() => setOpen(true)} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-[8px] sm:max-w-lg">
-          <DialogHeader><DialogTitle>Issue virtual card</DialogTitle><DialogDescription>All fields are required for the card to be issued.</DialogDescription></DialogHeader>
-          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
+      <Button onClick={() => { setKey(crypto.randomUUID()); setOpen(true); }} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
+      <Dialog open={open} onOpenChange={(o) => { if (!create.isPending) setOpen(o); }}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-[8px] sm:max-w-md">
+          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>A real USD card you can use online. It is loaded from the card and wallet payments you received in USD.</DialogDescription></DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            const phone = toE164(f["phone_national"] ?? "", f["phone_country"] ?? "");
-            if (!phone) { toast.error("Enter a valid phone number"); return; }
-            const p = z.object({
-              label: z.string().trim().min(2).max(40), holder_name: z.string().trim().min(2).max(26), email: z.string().trim().email().max(120),
-              spend_limit: z.coerce.number().positive().max(100000), currency: z.string().length(3),
-              billing_country: z.string().min(2), billing_city: z.string().trim().min(2).max(60), billing_address: z.string().trim().min(3).max(120), postal_code: z.string().trim().min(2).max(12),
-            }).safeParse(f);
-            if (!p.success) { toast.error("Please fill in every field correctly"); return; }
-            create.mutate({ ...p.data, phone });
+            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(MIN_CARD_LOAD).max(100000) }).safeParse(f);
+            if (!p.success) { toast.error(`Enter a card name and at least $${MIN_CARD_LOAD} to load`); return; }
+            create.mutate(p.data);
           }}>
-            {fld("label", "Card name", { placeholder: "e.g. Online shopping" })}
-            {fld("holder_name", "Name on card", { placeholder: "As it should appear" })}
-            <div className="sm:col-span-2"><p className="text-xs text-muted-foreground">Linked phone number</p><div className="mt-1"><PhoneInput /></div></div>
-            <div className="sm:col-span-2">{fld("email", "Email", { type: "email" })}</div>
-            {fld("spend_limit", "Spend limit", { type: "number", defaultValue: 500, min: 1 })}
-            <div><p className="text-xs text-muted-foreground">Currency</p><Pick name="currency" label="Currency" defaultValue="USD" options={CURRENCY_OPTIONS} className="mt-1 h-[42px] w-full" /></div>
-            <div><p className="text-xs text-muted-foreground">Billing country</p><Pick name="billing_country" label="Billing country" defaultValue="KE" options={COUNTRY_OPTIONS} className="mt-1 h-[42px] w-full" /></div>
-            {fld("billing_city", "City")}
-            <div className="sm:col-span-2">{fld("billing_address", "Billing address", { placeholder: "Street and building" })}</div>
-            {fld("postal_code", "Postal code")}
-            <Button type="submit" disabled={create.isPending} className="self-end rounded-[6px]">{create.isPending ? "Issuing…" : "Issue card"}</Button>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" required className={input} placeholder="e.g. Online shopping" /></div>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Amount to load (USD)</label><input id="c-amount" name="amount" type="number" min={MIN_CARD_LOAD} step="0.01" required className={input} /></div>
+            <p className="text-sm text-muted-foreground">Available to load {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
+            <Button type="submit" disabled={create.isPending} className="w-full rounded-[6px]">{create.isPending ? "Issuing…" : "Issue card"}</Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -1008,8 +997,8 @@ function CardRows({ list }: { list: VCard[] }) {
 function CardsOverview() {
   const q = useCards();
   const list = q.data ?? [];
-  const spent = useQuery({ queryKey: ["card-tx"], queryFn: async () => { const { data, error } = await supabase.from("transactions").select("amount,currency,card_id").not("card_id", "is", null); if (error) throw error; return data ?? []; } });
-  const total = (spent.data ?? []).reduce((s, t) => s + convert(Number(t.amount), t.currency, "USD"), 0);
+  const real = useRealCards();
+  const total = (real.data?.cards ?? []).reduce((s, t) => s + t.spent, 0);
   const stats = [
     { label: "Cards", value: String(list.length) },
     { label: "Active", value: String(list.filter((c) => !c.frozen).length) },
@@ -1037,31 +1026,49 @@ function CardList() {
 function CardDetails({ id }: { id: string }) {
   const qc = useQueryClient();
   const q = useCards();
-  const transfers = useCardTransfers();
   const c = (q.data ?? []).find((x) => x.id === id);
-  const tx = useQuery({ queryKey: ["card-tx", id], queryFn: async () => { const { data, error } = await supabase.from("transactions").select("id,kind,method,amount,currency,counterparty,status,reference,created_at").eq("card_id", id).order("created_at", { ascending: false }); if (error) throw error; return data ?? []; } });
-  const freeze = useMutation({
-    mutationFn: async (v: { frozen: boolean }) => { const { error } = await supabase.from("virtual_cards").update({ frozen: v.frozen }).eq("id", id); if (error) throw error; },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["cards"] }),
+  const whopId = c?.whop_id ?? "";
+  const real = useQuery({ queryKey: ["real-card", whopId], enabled: !!whopId, queryFn: () => getRealCard({ data: { id: whopId, reveal: false } }) });
+  const [secrets, setSecrets] = useState<RealCard["secrets"]>(null);
+  const reveal = useMutation({
+    mutationFn: () => getRealCard({ data: { id: whopId, reveal: true } }),
+    onSuccess: (r) => setSecrets(r.secrets),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const state = useMutation({
+    mutationFn: async (action: "freeze" | "unfreeze" | "cancel") => {
+      await setRealCardState({ data: { id: whopId, action } });
+      if (action !== "cancel") { const { error } = await supabase.from("virtual_cards").update({ frozen: action === "freeze" }).eq("id", id); if (error) throw error; }
+    },
+    onSuccess: (_d, action) => { if (action === "cancel") toast.success("Card cancelled. Its unspent money is back in your balance."); setSecrets(null); qc.invalidateQueries({ queryKey: ["cards"] }); qc.invalidateQueries({ queryKey: ["real-card", whopId] }); qc.invalidateQueries({ queryKey: ["real-cards"] }); },
+    onError: (e: Error) => toast.error(e.message),
   });
   if (q.isLoading) return <div className={card + " max-w-3xl"}><DetailsSkeleton /></div>;
   if (!c) return <p className={card + " text-sm"}>Card not found. <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-primary underline">Back to cards</Link></p>;
-  const balance = cardFunds(id, transfers.data ?? [], tx.data ?? [], c.currency);
-  const history: Tx[] = [...(tx.data ?? []), ...(transfers.data ?? []).filter((t) => t.card_id === id).map((t) => ({ id: t.id, kind: t.direction === "topup" ? "payin" : "payout", method: t.direction === "topup" ? "Card top up" : "Pull out to balance", amount: t.amount, currency: t.currency, counterparty: `${c.label} · ${c.currency} wallet`, status: "successful", reference: t.reference, created_at: t.created_at }))].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const rows: [string, string][] = [["Card name", c.label], ["Name on card", c.holder_name ?? "—"], ["Linked phone", c.phone ?? "—"], ["Email", c.email ?? "—"], ["Billing address", [c.billing_address, c.billing_city, c.postal_code, c.billing_country].filter(Boolean).join(", ") || "—"], ["Number", `•••• •••• •••• ${c.last4}`], ["Expiry date", "Not issued"], ["Security code", "Not issued"], ["Spend limit", fmt(Number(c.spend_limit), c.currency)], ["Currency", c.currency], ["Status", c.frozen ? "Frozen" : "Active"], ["Issued", new Date(c.created_at).toLocaleDateString()]];
+  const r = real.data;
+  const canceled = r?.status === "canceled";
+  const frozen = r ? r.status === "frozen" : c.frozen;
+  const status = !r ? "—" : canceled ? "Cancelled" : frozen ? "Frozen" : r.status === "active" ? "Active" : "Being set up";
+  const face = { ...c, frozen: frozen || canceled, last4: r?.last4 ?? c.last4, spend_limit: r?.loaded ?? c.spend_limit, holder_name: secrets?.holder ?? c.holder_name };
+  const rows: [string, string][] = [["Card name", c.label], ["Name on card", face.holder_name ?? "—"], ["Number", cardNumberText(secrets?.number, face.last4, !!secrets)], ["Expiry date", r?.expiry ?? "—"], ["Security code", secrets?.cvc ?? "•••"], ["Loaded", r ? fmt(r.loaded, "USD") : "—"], ["Spent", r ? fmt(r.spent, "USD") : "—"], ["Currency", "USD"], ["Status", status], ["Issued", new Date(c.created_at).toLocaleDateString()]];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
         <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-sm text-muted-foreground hover:text-foreground">← All cards</Link>
-        <CardFace c={c} big />
-        {transfers.isLoading || tx.isLoading ? <p className="py-4 text-sm text-muted-foreground">Loading card balance…</p> : transfers.isError || tx.isError ? <p className="py-4 text-sm text-destructive">Unable to load card balance. Please reload.</p> : <CardFunding c={c} balance={balance} />}
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" className="rounded-[6px]" onClick={() => freeze.mutate({ frozen: !c.frozen })}><Snowflake className="h-4 w-4" />{c.frozen ? "Unfreeze" : "Freeze"}</Button>
-          <Button asChild className="rounded-[6px]"><Link to="/dashboard" search={{ tab: "cards", view: "edit", card: c.id }}><Palette className="h-4 w-4" />Edit design</Link></Button>
-        </div>
+        <CardFace c={face} big />
+        {!whopId ? <p className={card + " text-sm text-muted-foreground"}>This card was made before real cards were available and cannot be used to pay. Issue a new card to get a real one.</p>
+          : real.isLoading ? <div className="py-4"><DetailsSkeleton /></div>
+          : !r ? <p className="py-4 text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to load this card."}</p>
+          : <CardFunding c={c} real={r} />}
+        {r && !canceled && <div className="grid grid-cols-2 gap-2">
+          <Button variant="secondary" className="rounded-[6px]" disabled={state.isPending} onClick={() => state.mutate(frozen ? "unfreeze" : "freeze")}><Snowflake className="h-4 w-4" />{frozen ? "Unfreeze" : "Freeze"}</Button>
+          <Button variant="secondary" className="rounded-[6px]" disabled={reveal.isPending || r.status !== "active"} onClick={() => (secrets ? setSecrets(null) : reveal.mutate())}>{secrets ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}{secrets ? "Hide details" : reveal.isPending ? "Loading…" : "Show details"}</Button>
+        </div>}
+        <Button asChild className="w-full rounded-[6px]"><Link to="/dashboard" search={{ tab: "cards", view: "edit", card: c.id }}><Palette className="h-4 w-4" />Edit design</Link></Button>
         <dl className={card + " space-y-2 text-sm"}>{rows.map(([k, v]) => <div key={k} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words text-right font-medium">{v}</dd></div>)}</dl>
+        {r && !canceled && <Button variant="ghost" className="w-full rounded-[6px] text-destructive hover:text-destructive" disabled={state.isPending} onClick={() => { if (window.confirm("Cancel this card for good? Its unspent money returns to your balance.")) state.mutate("cancel"); }}>Cancel card</Button>}
       </div>
-      <div className={card + " min-w-0"}><h2 className="font-semibold">Card transactions</h2><div className="mt-3"><TxTable rows={history} empty="No transactions on this card yet." /></div></div>
+      <div className={card + " min-w-0"}><h2 className="font-semibold">Card transactions</h2><div className="mt-3"><TxTable rows={r?.tx ?? []} loading={!!whopId && real.isLoading} empty="No transactions on this card yet." /></div></div>
     </div>
   );
 }
