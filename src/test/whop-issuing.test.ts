@@ -49,11 +49,6 @@ describe("real Whop issuing", () => {
     await expect(issueCard(session, input)).rejects.toThrow("Verify your business");
     expect(posts).toHaveLength(0);
   });
-  it("refuses limits beyond the business's confirmed funds", async () => {
-    paid = 9;
-    await expect(issueCard(session, input)).rejects.toThrow("Not enough funds");
-    expect(posts).toHaveLength(0);
-  });
   it("finds the original issued card when the same request is retried after its funds were reserved", async () => {
     await issueCard(session, input);
     const r = await issueCard(session, input);
@@ -72,24 +67,19 @@ describe("real Whop issuing", () => {
     expect(r.issued).toBe(false);
     expect(r.status).toBe("pending");
   });
-  it("rejects invalid initial limits before a request reaches Whop", () => {
-    expect(issueCardInput.safeParse({ ...input, amount: 0 }).success).toBe(true);
-    expect(issueCardInput.safeParse({ ...input, amount: -1 }).success).toBe(false);
+  it("rejects spend limits below $1 before a request reaches Whop", () => {
+    expect(issueCardInput.safeParse({ ...input, amount: 0 }).success).toBe(false);
     expect(issueCardInput.safeParse({ ...input, amount: 1.005 }).success).toBe(false);
     expect(issueCardInput.safeParse({ ...input, amount: 1 }).success).toBe(true);
   });
-  it("creates a real zero-limit card even with zero available funds", async () => {
+  it("creates a card with a spend limit even with zero funds, frozen until funded", async () => {
     paid = 0;
-    const r = await issueCard(session, { ...input, amount: 0 });
+    const r = await issueCard(session, { ...input, amount: 500 });
     expect(r.id).toBe(created.id);
-    expect(r.loaded).toBe(0);
-    expect(r.balance).toBe(0);
-    expect(posts[0]?.["spend_limit"]).toBe(0);
-    expect(posts).toHaveLength(1);
-  });
-  it("freezes a zero-balance card if Whop does not confirm its zero one-time spend limit", async () => {
-    paid = 0; unsafeLimit = true;
-    await expect(issueCard(session, { ...input, amount: 0 })).rejects.toThrow("frozen for safety");
+    expect(posts[0]?.["spend_limit"]).toBe(500);
     expect(frozen).toBe(true);
+    expect(r.status).toBe("frozen");
+    expect(r.balance).toBe(0);
   });
 });
+

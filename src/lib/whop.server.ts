@@ -1,5 +1,5 @@
 import { firebaseConfig } from "./firebase-config";
-import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, type CardMoney } from "./whop";
+import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, MIN_CARD_LOAD, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, type CardMoney } from "./whop";
 
 type Json = Record<string, unknown>;
 type Session = { uid: string; token: string };
@@ -136,7 +136,7 @@ async function cardSpend(ids: string[]) {
   }
   return { spent, rows };
 }
-const money = (c: Card, spent: number): CardMoney => ({ loaded: c.limit?.frequency === "one_time" ? Number(c.limit.amount) : 0, spent: Math.max(0, spent), canceled: c.status === "canceled" || c.status === "denied" });
+const money = (c: Card, spent: number): CardMoney => ({ loaded: c.limit?.frequency === "one_time" ? Number(c.limit.amount) : 0, spent: Math.max(0, spent), canceled: c.status === "canceled" || c.status === "denied", frozen: c.status === "frozen" });
 
 /** Every real card of this business with its money, plus the USD it can still load. */
 async function wallet(s: Session) {
@@ -185,26 +185,23 @@ async function requireVerified(s: Session) {
 /** Issues a real card loaded from the business's USD balance. */
 export async function issueCard(s: Session, v: { label: string; amount: number; key: string }) {
   await requireVerified(s);
-  if (!Number.isFinite(v.amount) || v.amount < 0 || Math.abs(v.amount * 100 - Math.round(v.amount * 100)) > 1e-6) throw new Error("Enter a spend limit of zero or more, with at most two decimal places");
+  if (!Number.isFinite(v.amount) || v.amount < MIN_CARD_LOAD || Math.abs(v.amount * 100 - Math.round(v.amount * 100)) > 1e-6) throw new Error(`Enter a spend limit of at least $${MIN_CARD_LOAD}, with at most two decimal places`);
   const before = await wallet(s);
   const name = whopCardName(v.label, s.uid, v.key);
-  // Reopening an uncertain request must find its real card, even after its
-  // reserved limit reduced the available balance.
+  // Reopening an uncertain request must find its real card.
   const existing = before.cards.find((x) => x.card.name === name);
   if (existing) return { ...view(existing.card, existing.money), holder: null };
-  if (v.amount > before.available) throw new Error("Not enough funds in your USD balance to load this card");
   const owner = ((await whop("/accounts/me")) as { owner?: { id?: string; name?: string } }).owner;
   if (!owner?.id) throw new Error("Card issuing is not set up on the Whop account.");
   const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name, spend_limit: v.amount, spend_limit_frequency: "one_time" } })) as unknown as Card;
   if (!c.id) throw new Error("Whop is still reviewing card issuing for this account. Try again later.");
-  if (v.amount === 0 && (!c.limit || c.limit.frequency !== "one_time" || Number(c.limit.amount) !== 0)) {
+  // The spend limit is not a deposit: a card without funds behind it is created
+  // frozen and cannot spend until the business has enough balance to unfreeze it.
+  const unfunded = v.amount > before.available || (await wallet(s)).overdrawn;
+  if (unfunded) {
     await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, frozen: true } });
-    throw new Error("Whop did not confirm a zero spend limit. The card was frozen for safety.");
-  }
-  // Two cards issued at the same moment must not load the same money twice.
-  if (v.amount > 0 && (await wallet(s)).overdrawn) {
-    await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, canceled: true } });
-    throw new Error("Not enough funds in your USD balance to load this card");
+    const frozen = { ...c, status: "frozen" };
+    return { ...view(frozen, money(frozen, 0)), holder: owner.name ?? null };
   }
   return { ...view(c, money(c, 0)), holder: owner.name ?? null };
 }
@@ -229,7 +226,14 @@ export async function fundCard(s: Session, v: { id: string; direction: "topup" |
 
 export async function setCardState(s: Session, id: string, action: "freeze" | "unfreeze" | "cancel") {
   const { card } = await mine(s, id);
-  if (action === "unfreeze" && (!card.limit || card.limit.frequency !== "one_time" || !Number.isFinite(Number(card.limit.amount)) || Number(card.limit.amount) < 0)) throw new Error("A confirmed spend limit is required before this card can be unfrozen");
+  if (action === "unfreeze") {
+    if (!card.limit || card.limit.frequency !== "one_time" || !(Number(card.limit.amount) >= 0)) throw new Error("A confirmed spend limit is required before this card can be unfrozen");
+    await requireVerified(s);
+  }
   await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, ...(action === "cancel" ? { canceled: true } : { frozen: action === "freeze" }) } });
+  if (action === "unfreeze" && (await wallet(s)).overdrawn) {
+    await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, frozen: true } });
+    throw new Error("Add funds to your USD balance to cover this card's spend limit before unfreezing it");
+  }
   return { ok: true };
 }

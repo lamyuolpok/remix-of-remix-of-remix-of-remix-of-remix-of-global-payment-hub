@@ -949,7 +949,7 @@ function IssueCard() {
       return issue({ data: { ...v, key } });
     },
     onSuccess: async (issued) => {
-      toast.success(issued.issued ? "Real card issued" : "Whop is preparing your card");
+      toast.success(issued.status === "frozen" ? "Card created. Add funds and unfreeze it to spend." : issued.issued ? "Real card issued" : "Whop is preparing your card");
       setOpen(false); setKey(""); setLabel(""); setAmount("");
       await Promise.all([qc.invalidateQueries({ queryKey: ["cards"] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
       navigate({ to: "/dashboard", search: { tab: "cards", view: "details", card: issued.id } });
@@ -961,17 +961,17 @@ function IssueCard() {
       <Button onClick={() => { if (!key) setKey(crypto.randomUUID()); setOpen(true); }} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
       <Dialog open={open} onOpenChange={(o) => { if (!create.isPending) setOpen(o); }}>
         <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-[8px] sm:max-w-md">
-          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>Create a new real Whop card, with its own number. The initial spend limit reserves your confirmed USD payment earnings; it is not a top-up of an existing card.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>Create a new real Whop card, with its own number. The spend limit is the most the card may spend; it is not a deposit.</DialogDescription></DialogHeader>
           <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(0).max(100000) }).safeParse(f);
-            if (!p.success) { toast.error("Enter a card name and a spend limit of zero or more"); return; }
+            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(1).max(100000) }).safeParse(f);
+            if (!p.success) { toast.error("Enter a card name and a spend limit of at least $1"); return; }
             create.mutate(p.data);
           }}>
             <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" value={label} onChange={(e) => { setLabel(e.target.value); setKey(crypto.randomUUID()); }} required className={input} placeholder="e.g. Online shopping" /></div>
-            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Initial spend limit (USD)</label><input id="c-amount" name="amount" value={amount || "0"} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="0" step="0.01" required className={input} /></div>
-            <p className="text-xs text-muted-foreground">No funds needed to create a card with a $0 limit. Add funds later before spending.</p>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Spend limit (USD)</label><input id="c-amount" name="amount" value={amount} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="1" step="0.01" required placeholder="e.g. 500" className={input} /></div>
+            <p className="text-xs text-muted-foreground">No funds needed to create the card. If your balance doesn’t cover the limit yet, the card is created frozen; add funds, then unfreeze it to spend.</p>
             <p className="text-sm text-muted-foreground">Confirmed USD available {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
             {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your USD balance."}</p>}
             {create.error && <p role="alert" className="text-sm text-destructive">{create.error.message}</p>}
