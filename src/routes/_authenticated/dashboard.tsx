@@ -860,7 +860,10 @@ type VCard = { id: string; label: string; holder_name: string | null; last4: str
 
 function useCards() {
   const read = useServerFn(getRealCards);
-  return useQuery({ queryKey: ["cards"], queryFn: async () => {
+  const profile = useProfile();
+  // Cards show the account holder's own name, never the Whop account owner's.
+  const holder = profile.data?.business_name || profile.data?.full_name || null;
+  const q = useQuery({ queryKey: ["cards"], queryFn: async () => {
     const [live, saved] = await Promise.all([read(), supabase.from("virtual_cards").select("*").order("created_at")]);
     // A design record is optional, never evidence that a real card exists.
     const designs = (saved.data ?? []) as (Partial<VCard> & { id: string })[];
@@ -869,6 +872,7 @@ function useCards() {
       return { id: d?.id ?? r.id, whop_id: r.id, label: r.label, holder_name: d?.holder_name ?? null, last4: r.last4 ?? "", spend_limit: r.loaded, currency: "USD", frozen: r.status === "frozen", status: r.status, template: d?.template ?? "classic", color: d?.color ?? null, bg_image: d?.bg_image ?? null, logo_url: d?.logo_url ?? null, created_at: r.created_at ?? "", design_saved: !!d };
     });
   } });
+  return { ...q, data: q.data?.map((c) => ({ ...c, holder_name: holder ?? c.holder_name })) };
 }
 
 /** Real cards live at Whop; the server only returns the ones this business issued. */
@@ -908,7 +912,7 @@ function CardFunding({ c, real }: { c: VCard; real: RealCard }) {
     </div>
     <Dialog open={direction !== null} onOpenChange={(open) => { if (!open && !transfer.isPending) setDirection(null); }}>
       <DialogContent className="w-[calc(100%_-_2rem)] rounded-[8px] sm:max-w-sm">
-        <DialogHeader><DialogTitle>{direction === "topup" ? "Top up card" : "Pull out to balance"}</DialogTitle><DialogDescription>{direction === "topup" ? `From your USD balance to ${c.label}.` : `From ${c.label} to your USD balance.`}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{direction === "topup" ? "Top up card" : "Pull out to balance"}</DialogTitle><DialogDescription>{direction === "topup" ? `From your balance to ${c.label}. Other currencies are converted to USD.` : `From ${c.label} back to your balance.`}</DialogDescription></DialogHeader>
         {real.status === "frozen" ? <p className="text-sm text-muted-foreground">Unfreeze this card before transferring funds.</p> : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); transfer.mutate(); }}>
           <p className="text-sm text-muted-foreground">Available {direction === "topup" ? "to load" : "on card"} <span className="font-semibold text-foreground">{fmt(available, "USD")}</span></p>
           <div><label htmlFor="card-transfer-amount" className="text-xs text-muted-foreground">Amount (USD)</label><input id="card-transfer-amount" className={input} type="number" min="0.01" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
@@ -973,7 +977,7 @@ function IssueCard() {
             <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Top up now (USD, optional)</label><input id="c-amount" name="amount" value={amount || "0"} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="0" step="0.01" required className={input} /></div>
             <p className="text-xs text-muted-foreground">No funds needed to create the card. Top up any amount later from your balance.</p>
             <p className="text-sm text-muted-foreground">Available to load (all balances in USD) {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
-            {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your USD balance."}</p>}
+            {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your balance."}</p>}
             {create.error && <p role="alert" className="text-sm text-destructive">{create.error.message}</p>}
             <p className="text-xs text-muted-foreground">Issued under the platform owner’s Whop identity. Whop may review issuance before providing card information.</p>
             <Button type="submit" disabled={create.isPending || real.isLoading || !!real.error} className="w-full rounded-[6px]">{create.isPending ? "Issuing…" : "Issue card"}</Button>

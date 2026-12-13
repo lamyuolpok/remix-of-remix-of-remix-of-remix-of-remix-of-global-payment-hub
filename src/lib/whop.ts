@@ -44,7 +44,7 @@ export const CARD_BASE = 1;
 export function cardFundingError(direction: "topup" | "pullout", amount: number, card: CardMoney, available: number): string | null {
   if (!(amount > 0) || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) return "Enter a positive amount with at most two decimal places";
   if (card.canceled) return "This card is cancelled";
-  if (direction === "topup") return amount > available ? "Not enough funds in your USD balance" : null;
+  if (direction === "topup") return amount > available ? "Not enough funds in your balance" : null;
   if (amount > cardBalance(card)) return "Not enough funds on this card";
   if (cents(card.loaded - amount) < MIN_CARD_LOAD) return `At least $${MIN_CARD_LOAD} must stay on the card. Cancel the card to release everything.`;
   return null;

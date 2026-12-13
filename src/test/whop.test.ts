@@ -34,7 +34,7 @@ describe("real cards", () => {
     expect(availableForCards(10, [card])).toBe(0);
   });
   it("refuses a top up above the available balance", () => {
-    expect(cardFundingError("topup", 61, card, 60)).toBe("Not enough funds in your USD balance");
+    expect(cardFundingError("topup", 61, card, 60)).toBe("Not enough funds in your balance");
     expect(cardFundingError("topup", 60, card, 60)).toBeNull();
   });
   it("refuses pulling out more than the card holds, and keeps $1 on it", () => {

@@ -233,7 +233,7 @@ export async function fundCard(s: Session, v: { id: string; direction: "topup" |
   if (v.direction === "topup") {
     if ((await wallet(s)).overdrawn) {
       await whop(`/cards/${v.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, spend_limit: m.loaded, spend_limit_frequency: "one_time" } });
-      throw new Error("Not enough funds in your USD balance");
+      throw new Error("Not enough funds in your balance");
     }
   }
   return { loaded: next };
