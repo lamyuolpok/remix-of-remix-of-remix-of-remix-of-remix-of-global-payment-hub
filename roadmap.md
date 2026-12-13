@@ -55,4 +55,11 @@
 - [x] Issue with a stable request reference and open the actual issued card.
 - [x] Blue reference-style card with on-card reveal and limit/balance below.
 - [x] Test issuing safeguards and signed-in screens without spending real money.
-- [ ] Confirm a successful live issuance and live credential reveal (requires a verified business with confirmed USD earnings and the owner's authorized live issuance).
+- [ ] Confirm a successful live issuance and live credential reveal (requires a verified business and the owner's authorized live issuance; a zero-limit card needs no funds).
+
+## Zero-balance issuing and payment method selection
+- [x] Allow verified businesses to issue a zero-limit card with zero balance.
+- [x] Add real Whop card and supported wallet deposits.
+- [x] Offer Whop and pawaPay choices on payment links filtered by accepted currency.
+- [x] Test method filtering, zero issuing and signed-in/payment screens without charging money.
+- [ ] Confirm successful live Whop deposits, mobile-money link payments and device wallet payments (requires an authorized real charge and a supported wallet device).

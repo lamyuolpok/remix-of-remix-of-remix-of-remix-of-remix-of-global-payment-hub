@@ -1,5 +1,5 @@
 import { firebaseConfig } from "./firebase-config";
-import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, MIN_CARD_LOAD, type CardMoney } from "./whop";
+import { WHOP_ACCOUNT_ID, availableForCards, canChargeIn, cardBalance, cardFundingError, ownsWhopCard, whopCardLabel, whopCardName, whopMethodLabel, type CardMoney } from "./whop";
 
 type Json = Record<string, unknown>;
 type Session = { uid: string; token: string };
@@ -32,7 +32,7 @@ type Value = { stringValue?: string; integerValue?: string; doubleValue?: number
 const plain = (fields: Record<string, Value> | undefined) => Object.fromEntries(Object.entries(fields ?? {}).map(([k, v]) => [k, v.stringValue ?? v.doubleValue ?? v.integerValue ?? v.booleanValue]));
 
 /** The payment link as the business saved it; the buyer never chooses the price. */
-async function publicLink(slug: string) {
+export async function publicLink(slug: string) {
   const res = await fetch(`${docs()}:runQuery`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ structuredQuery: { from: [{ collectionId: "payment_links" }], where: { fieldFilter: { field: { fieldPath: "slug" }, op: "EQUAL", value: { stringValue: slug } } }, limit: 1 } }),
@@ -44,13 +44,13 @@ async function publicLink(slug: string) {
   if (!f || f["active"] !== true) throw new Error("This payment link is no longer available");
   const amount = Number(f["amount"]), currency = String(f["currency"] ?? "");
   if (!(amount > 0)) throw new Error("This payment link has no amount");
-  if (!canChargeIn(currency)) throw new Error(`Card payments are not available in ${currency} yet`);
   return { id: String(f["id"]), owner: String(f["user_id"]), title: String(f["title"] ?? ""), amount, currency: currency.toLowerCase() };
 }
 
 /** Charges the link's own price with the buyer's one-time token. The result is not proof of payment. */
 export async function chargeLink(v: { slug: string; token: string; email?: string | undefined }, origin: string | undefined) {
   const link = await publicLink(v.slug);
+  if (!canChargeIn(link.currency)) throw new Error(`Whop payments are not available in ${link.currency.toUpperCase()}`);
   const p = await whop("/payments", {
     method: "POST", idem: v.token,
     body: {
@@ -72,6 +72,27 @@ const refunded = (p: Payment) => (typeof p.refunded_amount === "object" && p.ref
 export async function linkPaymentState(slug: string, id: string) {
   const p = (await whop(`/payments/${id}`)) as unknown as Payment;
   if (p.account_id !== WHOP_ACCOUNT_ID || p.metadata?.["livra_slug"] !== slug) throw new Error("Payment not found");
+  const state = p.status === "paid" ? "paid" : ["void", "uncollectible"].includes(p.status) || ["failed", "canceled", "declined"].includes(p.substatus ?? "") ? "failed" : "pending";
+  return { state: state as "paid" | "failed" | "pending", reference: p.id, message: state === "failed" ? p.failure_message ?? "" : "" };
+}
+
+/** An account holder chooses their own deposit amount; Whop stores the payment.
+ * No browser write can create wallet credit. Status is checked with Whop. */
+export async function chargeDeposit(s: Session, v: { amount: number; currency: string; token: string; email?: string | undefined }, origin: string | undefined) {
+  if (!canChargeIn(v.currency) || !(v.amount > 0)) throw new Error("Choose an accepted currency and a positive deposit amount");
+  const p = await whop("/payments", { method: "POST", idem: v.token, body: {
+    account_id: WHOP_ACCOUNT_ID,
+    variant: { currency: v.currency.toLowerCase(), initial_price: v.amount, billing_type: "one_time" },
+    confirmation_token: v.token,
+    ...(v.email ? { email: v.email } : {}),
+    ...(origin?.startsWith("https://") ? { return_url: `${origin}/dashboard?tab=deposit` } : {}),
+    metadata: { livra_owner: s.uid, livra_kind: "deposit", livra_title: "Wallet deposit", livra_amount: String(v.amount), livra_currency: v.currency.toUpperCase() },
+  } });
+  return { id: String(p["id"]), status: String(p["status"]), clientSecret: String(p["client_secret"] ?? "") };
+}
+export async function depositPaymentState(s: Session, id: string) {
+  const p = (await whop(`/payments/${id}`)) as unknown as Payment;
+  if (p.account_id !== WHOP_ACCOUNT_ID || p.metadata?.["livra_owner"] !== s.uid || p.metadata?.["livra_kind"] !== "deposit") throw new Error("Deposit not found");
   const state = p.status === "paid" ? "paid" : ["void", "uncollectible"].includes(p.status) || ["failed", "canceled", "declined"].includes(p.substatus ?? "") ? "failed" : "pending";
   return { state: state as "paid" | "failed" | "pending", reference: p.id, message: state === "failed" ? p.failure_message ?? "" : "" };
 }
@@ -164,7 +185,7 @@ async function requireVerified(s: Session) {
 /** Issues a real card loaded from the business's USD balance. */
 export async function issueCard(s: Session, v: { label: string; amount: number; key: string }) {
   await requireVerified(s);
-  if (v.amount < MIN_CARD_LOAD) throw new Error(`Load at least $${MIN_CARD_LOAD} on the card`);
+  if (!Number.isFinite(v.amount) || v.amount < 0 || Math.abs(v.amount * 100 - Math.round(v.amount * 100)) > 1e-6) throw new Error("Enter a spend limit of zero or more, with at most two decimal places");
   const before = await wallet(s);
   const name = whopCardName(v.label, s.uid, v.key);
   // Reopening an uncertain request must find its real card, even after its
@@ -176,8 +197,12 @@ export async function issueCard(s: Session, v: { label: string; amount: number; 
   if (!owner?.id) throw new Error("Card issuing is not set up on the Whop account.");
   const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name, spend_limit: v.amount, spend_limit_frequency: "one_time" } })) as unknown as Card;
   if (!c.id) throw new Error("Whop is still reviewing card issuing for this account. Try again later.");
+  if (v.amount === 0 && (!c.limit || c.limit.frequency !== "one_time" || Number(c.limit.amount) !== 0)) {
+    await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, frozen: true } });
+    throw new Error("Whop did not confirm a zero spend limit. The card was frozen for safety.");
+  }
   // Two cards issued at the same moment must not load the same money twice.
-  if ((await wallet(s)).overdrawn) {
+  if (v.amount > 0 && (await wallet(s)).overdrawn) {
     await whop(`/cards/${c.id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, canceled: true } });
     throw new Error("Not enough funds in your USD balance to load this card");
   }
@@ -203,7 +228,8 @@ export async function fundCard(s: Session, v: { id: string; direction: "topup" |
 }
 
 export async function setCardState(s: Session, id: string, action: "freeze" | "unfreeze" | "cancel") {
-  await mine(s, id);
+  const { card } = await mine(s, id);
+  if (action === "unfreeze" && (!card.limit || card.limit.frequency !== "one_time" || !Number.isFinite(Number(card.limit.amount)) || Number(card.limit.amount) < 0)) throw new Error("A confirmed spend limit is required before this card can be unfrozen");
   await whop(`/cards/${id}`, { method: "PATCH", body: { account_id: WHOP_ACCOUNT_ID, ...(action === "cancel" ? { canceled: true } : { frozen: action === "freeze" }) } });
   return { ok: true };
 }

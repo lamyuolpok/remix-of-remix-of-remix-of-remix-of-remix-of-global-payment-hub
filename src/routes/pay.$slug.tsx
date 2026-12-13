@@ -4,18 +4,20 @@ import { z } from "zod";
 import { ShieldCheck, Lock, CheckCircle2, Clock, Download, FileText, Folder, XCircle } from "lucide-react";
 import { getPayLink, unlockLinkFiles } from "@/lib/paylinks";
 import { fmt } from "@/lib/payments";
-import { canChargeIn, paymentIdSchema } from "@/lib/whop";
+import { paymentIdSchema } from "@/lib/whop";
 import { payLinkState } from "@/lib/whop.functions";
+import { checkMobileLink } from "@/lib/mobile-links.functions";
+import { useServerFn } from "@tanstack/react-start";
 import { Logo } from "@/components/logo";
 import { VerifiedBadge } from "@/components/verified-badge";
 import { FormSkeleton } from "@/components/skeletons";
 
 // The secure payment fields only run in the browser.
-const WhopCheckout = lazy(() => import("@/components/whop-checkout"));
+const PaymentLinkCheckout = lazy(() => import("@/components/payment-link-checkout").then((m) => ({ default: m.PaymentLinkCheckout })));
 
 export const Route = createFileRoute("/pay/$slug")({
   // Whop adds payment and status when a buyer returns from a bank step.
-  validateSearch: z.object({ payment: z.string().optional(), status: z.string().optional(), client_secret: z.string().optional() }),
+  validateSearch: z.object({ payment: z.string().optional(), status: z.string().optional(), client_secret: z.string().optional(), mobile: z.string().optional() }),
   // Links are read with the browser's database client, so the page loads in the browser.
   ssr: false,
   loader: ({ params }) => getPayLink(params.slug),
@@ -41,10 +43,13 @@ function Unavailable() {
 type Result = { state: "paid" | "pending" | "failed" | "checking"; reference: string; message?: string };
 
 function PayPage() {
+  const navigate = Route.useNavigate();
+  const checkWhop = useServerFn(payLinkState), checkMobile = useServerFn(checkMobileLink);
   const link = Route.useLoaderData();
   const { slug } = Route.useParams();
   const back = Route.useSearch();
-  const returned = paymentIdSchema.safeParse(back.payment).success ? back.payment : undefined;
+  const mobile = z.uuidv4().safeParse(back.mobile).success ? back.mobile : undefined;
+  const returned = mobile ?? (paymentIdSchema.safeParse(back.payment).success ? back.payment : undefined);
   const [result, setResult] = useState<Result | null>(returned ? { state: "checking", reference: returned } : null);
   const [files, setFiles] = useState<{ name: string; url: string }[]>([]);
 
@@ -52,14 +57,14 @@ function PayPage() {
   useEffect(() => {
     if (!returned) return;
     let live = true, tries = 0;
-    const check = () => payLinkState({ data: { slug, id: returned } }).then((s) => {
+    const check = () => (mobile ? checkMobile({ data: { slug, id: returned } }) : checkWhop({ data: { slug, id: returned } })).then((s) => {
       if (!live) return;
       if (s.state === "pending" && ++tries < 8) { setTimeout(check, 2000); return; }
       setResult({ state: s.state, reference: s.reference, message: s.message });
-    }).catch(() => { if (live) setResult({ state: "failed", reference: returned }); });
+    }).catch(() => { if (live) setResult({ state: "pending", reference: returned, message: "Unable to confirm yet. Check this payment again before starting another." }); });
     check();
     return () => { live = false; };
-  }, [returned, slug]);
+  }, [returned, slug, mobile, checkMobile, checkWhop]);
   // Files unlock only once the server has confirmed the payment.
   const paid = result?.state === "paid";
   useEffect(() => { if (paid) unlockLinkFiles(slug).then(setFiles).catch(() => setFiles([])); }, [paid, slug]);
@@ -99,14 +104,12 @@ function PayPage() {
 
         <main className="flex flex-col items-center justify-center px-4 py-8 sm:px-8">
           <div className="w-full max-w-md">
-            {result ? <Outcome result={result} price={price} business={link.business} files={files} slug={slug} /> : !canChargeIn(link.currency) ? (
-              <div className="text-center"><h1 className="text-xl font-semibold">Card payments are not available in {link.currency} yet</h1><p className="mt-2 text-sm text-muted-foreground">Ask {link.business} for a link in another currency.</p></div>
-            ) : (
+            {result ? <Outcome result={result} price={price} business={link.business} files={files} slug={slug} /> : (
               <>
-                <h1 className="text-xl font-semibold">Pay with card</h1>
-                <p className="mb-6 mt-1 text-sm text-muted-foreground">Card, Apple Pay and Google Pay are accepted.</p>
+                <h1 className="text-xl font-semibold">Choose how to pay</h1>
+                <p className="mb-6 mt-1 text-sm text-muted-foreground">Available methods match your payment currency.</p>
                 <Suspense fallback={<FormSkeleton />}>
-                  <WhopCheckout slug={slug} title={link.title} amount={link.amount} currency={link.currency} payLabel={`Pay ${price}`} onDone={(o) => setResult(o)} />
+                  <PaymentLinkCheckout slug={slug} title={link.title} amount={link.amount} currency={link.currency} payLabel={`Pay ${price}`} onReference={(id) => { setResult({ state: "checking", reference: id }); navigate({ to: "/pay/$slug", params: { slug }, search: { mobile: id }, replace: true }); }} onDone={(o) => setResult(o)} />
                 </Suspense>
               </>
             )}
@@ -131,8 +134,9 @@ function Outcome({ result, price, business, files, slug }: { result: Result; pri
     <div className="text-center">
       <Clock className="mx-auto h-14 w-14 text-primary" />
       <h1 className="mt-4 text-2xl font-bold">Confirming your payment</h1>
-      <p className="mt-1 text-muted-foreground">Your payment is still being processed. A receipt will be emailed to you once it is confirmed.</p>
+      <p className="mt-1 text-muted-foreground">{result.message || "Your payment is still being processed. Do not start another payment until it is confirmed."}</p>
       <p className="mt-3 inline-flex rounded-full bg-secondary px-3 py-1 font-mono text-xs">Ref {result.reference}</p>
+      <Link to="/pay/$slug" params={{ slug }} search={result.reference.startsWith("pay_") ? { payment: result.reference } : { mobile: result.reference }} reloadDocument className="mt-5 block text-sm font-semibold text-primary">Check payment status</Link>
     </div>
   );
   return (

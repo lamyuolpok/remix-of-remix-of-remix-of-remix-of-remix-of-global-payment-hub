@@ -52,5 +52,6 @@ export const chargeInput = z.object({ slug: slugSchema, token: z.string().regex(
 export const paymentIdSchema = z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/);
 export const cardIdSchema = z.string().regex(/^icrd_[A-Za-z0-9]{6,40}$/);
 const money = z.number().positive().max(100000);
-export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: money.min(MIN_CARD_LOAD).multipleOf(0.01), key: z.uuid() });
+export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: z.number().nonnegative().max(100000).multipleOf(0.01), key: z.uuid() });
+export const depositChargeInput = z.object({ amount: money.multipleOf(0.01), currency: z.string().length(3).refine(canChargeIn, "Whop does not accept this currency"), token: chargeInput.shape.token, email: chargeInput.shape.email });
 export const fundCardInput = z.object({ id: cardIdSchema, direction: z.enum(["topup", "pullout"]), amount: money });

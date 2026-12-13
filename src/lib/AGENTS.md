@@ -1,4 +1,7 @@
 # Payment integration
+- Verified businesses can issue zero-limit Whop cards without funds; positive initial limits still reserve confirmed USD earnings, and an unconfirmed zero limit freezes the card. Why: empty cards must never access the owner's unrestricted balance.
+- Whop deposits are authenticated server-side charges tagged with the Firebase owner and deposit kind; read back provider status before adding them to the displayed ledger. Why: an accepted response or browser input is not credit.
+- The payment page selects currency-matched account-enabled pawaPay networks or Whop's live method matrix; public mobile link charges read price and owner server-side and require explicit buyer confirmation. Why: neither a buyer nor a catalogue guess may set price or mark a payment successful.
 - Real-card lists and details are sourced from owner-scoped Whop responses; Firestore virtual_cards only stores optional display designs. Why: a failed design save must not hide an issued card or create fake credentials.
 - Issue-card request keys stay stable for unchanged retries and are included in the Whop card name before the ownership suffix. Why: uncertain issuance must recover the original card before checking its now-reserved funds.
 - Keep real card credentials only in transient reveal state, mask them by default and hide on tab changes or after one minute. Why: no provider credentials belong in stored card designs.

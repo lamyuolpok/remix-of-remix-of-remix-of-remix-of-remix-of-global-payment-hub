@@ -1,7 +1,7 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { getRequestHeader, setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { cardIdSchema, chargeInput, fundCardInput, issueCardInput, paymentIdSchema, slugSchema } from "./whop";
+import { cardIdSchema, chargeInput, depositChargeInput, fundCardInput, issueCardInput, paymentIdSchema, slugSchema } from "./whop";
 
 const firebaseBearer = createMiddleware({ type: "function" }).client(async ({ next }) => {
   const { firebaseIdToken } = await import("./db");
@@ -29,6 +29,22 @@ export const payLinkState = createServerFn({ method: "POST" })
     setResponseHeader("Cache-Control", "no-store");
     const { linkPaymentState } = await import("./whop.server");
     return linkPaymentState(data.slug, data.id);
+  });
+export const chargeWhopDeposit = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => depositChargeInput.parse(d))
+  .handler(async ({ data }) => {
+    const s = await session();
+    const { chargeDeposit } = await import("./whop.server");
+    return chargeDeposit(s, data, getRequestHeader("origin"));
+  });
+export const whopDepositState = createServerFn({ method: "POST" })
+  .middleware([firebaseBearer])
+  .inputValidator((d) => z.object({ id: paymentIdSchema }).parse(d))
+  .handler(async ({ data }) => {
+    const s = await session();
+    const { depositPaymentState } = await import("./whop.server");
+    return depositPaymentState(s, data.id);
   });
 export const getLinkPayments = createServerFn({ method: "GET" })
   .middleware([firebaseBearer])

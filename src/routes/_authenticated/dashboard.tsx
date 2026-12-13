@@ -18,9 +18,10 @@ import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/acc
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
 import { Logo } from "@/components/logo";
 import { CardFace } from "@/components/real-card-face";
+import { DepositPayments } from "@/components/deposit-payments";
 import { supabase } from "@/lib/db";
 import { CARD_TEMPLATES, cardBackground, cardNumberText, fundedWallets } from "@/lib/cards";
-import { MIN_CARD_LOAD, cardFundingError } from "@/lib/whop";
+import { cardFundingError } from "@/lib/whop";
 import { fundRealCard, getLinkPayments, getRealCard, getRealCards, issueRealCard, setRealCardState } from "@/lib/whop.functions";
 import { convert, UTILITY_TYPES, utilitiesFor, mergePriceList, utilityPriceList } from "@/lib/payments";
 import { COUNTRIES, CURRENCIES, canMoveMoneyOut, RATES, filterTransactions, fmt, methodType, settlement, totalIn, transactionsCsv, walletBalances, type MethodType } from "@/lib/payments";
@@ -29,7 +30,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
-  validateSearch: z.object({ tab: z.string().optional(), action: z.string().optional(), type: z.string().optional(), status: z.string().optional(), from: z.string().optional(), to: z.string().optional(), cur: z.string().optional(), view: z.string().optional(), ucountry: z.string().optional(), utype: z.string().optional(), uprovider: z.string().optional(), card: z.string().optional(), folder: z.string().optional(), tx: z.string().optional(), req: z.string().optional() }),
+  validateSearch: z.object({ tab: z.string().optional(), action: z.string().optional(), type: z.string().optional(), status: z.string().optional(), from: z.string().optional(), to: z.string().optional(), cur: z.string().optional(), view: z.string().optional(), ucountry: z.string().optional(), utype: z.string().optional(), uprovider: z.string().optional(), card: z.string().optional(), folder: z.string().optional(), tx: z.string().optional(), req: z.string().optional(), payment: z.string().optional(), client_secret: z.string().optional() }),
   head: () => ({ meta: [
     { title: "Dashboard — Livra Payment" },
     { name: "description", content: "Manage your Livra Payment balances, pay-ins, payouts and virtual cards." },
@@ -286,7 +287,7 @@ function Dashboard() {
 
           {search.tx ? <TransactionPage id={search.tx} /> : search.req && requestTable ? <RequestPage table={requestTable} id={search.req} /> : <>
           {tab === "overview" && <Overview verified={verified} />}
-          {tab === "deposit" && <MoveMoney kind="payin" country={country} verified={verified} />}
+          {tab === "deposit" && <DepositPayments country={country} verified={verified} />}
           {tab === "withdraw" && <MoveMoney kind="withdraw" country={country} verified={verified} />}
           {tab === "settlement" && <Settlement />}
           {tab === "balance" && <Balance action={action} verified={verified} country={country} />}
@@ -964,12 +965,13 @@ function IssueCard() {
           <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(MIN_CARD_LOAD).max(100000) }).safeParse(f);
-            if (!p.success) { toast.error(`Enter a card name and at least $${MIN_CARD_LOAD} to load`); return; }
+            const p = z.object({ label: z.string().trim().min(2).max(40), amount: z.coerce.number().min(0).max(100000) }).safeParse(f);
+            if (!p.success) { toast.error("Enter a card name and a spend limit of zero or more"); return; }
             create.mutate(p.data);
           }}>
             <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" value={label} onChange={(e) => { setLabel(e.target.value); setKey(crypto.randomUUID()); }} required className={input} placeholder="e.g. Online shopping" /></div>
-            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Initial spend limit (USD)</label><input id="c-amount" name="amount" value={amount} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min={MIN_CARD_LOAD} step="0.01" required className={input} /></div>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Initial spend limit (USD)</label><input id="c-amount" name="amount" value={amount || "0"} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min="0" step="0.01" required className={input} /></div>
+            <p className="text-xs text-muted-foreground">No funds needed to create a card with a $0 limit. Add funds later before spending.</p>
             <p className="text-sm text-muted-foreground">Confirmed USD available {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
             {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your USD balance."}</p>}
             {create.error && <p role="alert" className="text-sm text-destructive">{create.error.message}</p>}
