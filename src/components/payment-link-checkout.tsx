@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePawaPay } from "@/lib/use-pawapay";
 import { mobileChoices, paymentChoices } from "@/lib/payment-choices";
+import { MethodGrid, WHOP_TILES } from "./method-grid";
 import { canonicalAmount, validatePayment, type PaymentOption } from "@/lib/pawapay";
 import { checkMobileLink, payMobileLink } from "@/lib/mobile-links.functions";
 import { FormSkeleton } from "./skeletons";
@@ -18,11 +19,10 @@ export function PaymentLinkCheckout(props: Props) {
   const selected = choices.some((o) => o.id === picked) ? picked : choices[0]?.id ?? "";
   const option = mobileChoices(catalogue.data?.deposits ?? [], props.currency).find((o) => `${o.country}:${o.provider}` === selected);
   return <div className="space-y-5">
-    <label className="block text-sm font-medium">Payment method<select aria-label="Payment method" className={input} value={selected} onChange={(e) => setPicked(e.target.value)} disabled={locked || (catalogue.isLoading && choices.length === 0)}>
-      {choices.length ? choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>) : <option value="">{catalogue.isLoading ? "Loading payment methods…" : `No payment methods available in ${props.currency}`}</option>}
-    </select></label>
+    {choices.length ? <MethodGrid label="Payment method" value={selected} onChange={setPicked} disabled={locked} tiles={choices.map((c) => WHOP_TILES.find((t) => t.id === c.id) ?? (() => { const o = mobileChoices(catalogue.data?.deposits ?? [], props.currency).find((m) => `${m.country}:${m.provider}` === c.id); return { id: c.id, label: o?.name ?? c.label, hint: "Mobile money", logo: o?.logo || undefined, icon: "mobile" as const }; })())} />
+      : <p className="text-sm text-muted-foreground">{catalogue.isLoading ? "Loading payment methods…" : `No payment methods available in ${props.currency}`}</p>}
     {catalogue.isError && <p role="alert" className="text-xs text-destructive">Mobile-money networks could not be loaded. <button type="button" className="underline" onClick={() => void catalogue.refetch()}>Try again</button></p>}
-    {selected === "whop" ? <Suspense fallback={<FormSkeleton />}><WhopCheckout key={`${props.slug}:${props.currency}`} {...props} onAttempt={setLocked} /></Suspense> : option ? <MobileLinkCheckout key={selected} {...props} option={option} onAttempt={setLocked} /> : catalogue.isLoading ? <FormSkeleton /> : <p className="text-sm text-muted-foreground">Ask the business for a link in another accepted currency.</p>}
+    {WHOP_TILES.some((t) => t.id === selected) ? <Suspense fallback={<FormSkeleton />}><WhopCheckout key={`${props.slug}:${props.currency}:${selected}`} {...props} method={selected} onAttempt={setLocked} /></Suspense> : option ? <MobileLinkCheckout key={selected} {...props} option={option} onAttempt={setLocked} /> : catalogue.isLoading ? <FormSkeleton /> : <p className="text-sm text-muted-foreground">Ask the business for a link in another accepted currency.</p>}
   </div>;
 }
 

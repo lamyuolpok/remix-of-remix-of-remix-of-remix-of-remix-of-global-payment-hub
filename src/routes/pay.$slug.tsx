@@ -76,7 +76,7 @@ function PayPage() {
   return (
     <div className="min-h-screen bg-card font-sans">
       <div className="grid min-h-screen w-full gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-0 lg:p-4">
-        <aside className="bg-auth-panel relative flex flex-col gap-8 overflow-hidden rounded-3xl p-6 text-primary-foreground sm:p-10 lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:overflow-y-auto">
+        <aside className="bg-auth-panel relative flex flex-col gap-4 overflow-hidden rounded-2xl p-5 text-primary-foreground sm:p-8 lg:sticky lg:top-4 lg:h-[calc(100dvh-2rem)] lg:gap-6 lg:rounded-3xl lg:p-10">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0">
             <span className={`${pill} -top-6 right-40 w-80 bg-primary-foreground/10`} />
             <span className={`${pill} top-10 -right-16 w-96 bg-primary/70`} />
@@ -86,23 +86,23 @@ function PayPage() {
           <Logo framed className="relative self-start" />
           <div className="relative w-full max-w-md lg:mx-auto lg:my-auto">
             <p className="flex items-center gap-1.5 text-sm font-medium text-primary-foreground/80">Pay <span className="font-semibold text-primary-foreground">{link.business}</span>{link.verified && <VerifiedBadge className="h-4 w-4" />}</p>
-            <p className="mt-3 break-words text-4xl font-extrabold tracking-tight sm:text-5xl">{price}</p>
-            <div className="mt-8 space-y-3 border-t border-primary-foreground/20 pt-6 text-sm">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4"><div className="min-w-0"><p className="font-semibold">{link.title}</p>{link.description && <p className="mt-1 leading-relaxed text-primary-foreground/75">{link.description}</p>}</div><p className="font-semibold">{price}</p></div>
+            <p className="mt-1 break-words text-3xl font-extrabold tracking-tight lg:mt-3 lg:text-5xl">{price}</p>
+            <div className="mt-4 space-y-3 border-t border-primary-foreground/20 pt-4 text-sm lg:mt-8 lg:pt-6">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4"><div className="min-w-0"><p className="font-semibold">{link.title}</p>{link.description && <p className="mt-1 line-clamp-3 leading-relaxed text-primary-foreground/75">{link.description}</p>}</div><p className="font-semibold">{price}</p></div>
               {link.content && (
                 <div className="rounded-xl bg-background/10 p-4">
                   <p className="flex items-center gap-2 font-semibold">{link.content.kind === "folder" ? <Folder className="h-4 w-4 shrink-0" /> : <FileText className="h-4 w-4 shrink-0" />}<span className="truncate">{link.content.name}</span></p>
                   <p className="mt-1 text-xs text-primary-foreground/75">{link.content.files.length} file{link.content.files.length === 1 ? "" : "s"} unlocked after payment</p>
-                  <ul className="mt-3 max-h-36 space-y-1 overflow-auto">{link.content.files.map((f, i) => <li key={i} className="flex items-center gap-2 text-primary-foreground/90"><Lock className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{f.name}</span></li>)}</ul>
+                  <ul className="mt-3 hidden space-y-1 lg:block [&>li:nth-child(n+5)]:hidden">{link.content.files.map((f, i) => <li key={i} className="flex items-center gap-2 text-primary-foreground/90"><Lock className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{f.name}</span></li>)}</ul>
                 </div>
               )}
               <div className="flex justify-between border-t border-primary-foreground/20 pt-3 text-base font-semibold"><span>Total due</span><span>{price}</span></div>
             </div>
           </div>
-          <p className="relative flex items-center gap-2 text-xs text-primary-foreground/80"><ShieldCheck className="h-4 w-4" />Secured by Livra Payment</p>
+          <p className="relative hidden items-center gap-2 text-xs text-primary-foreground/80 lg:flex"><ShieldCheck className="h-4 w-4" />Secured by Livra Payment</p>
         </aside>
 
-        <main className="flex flex-col items-center justify-center px-4 py-8 sm:px-8">
+        <main className="flex flex-col items-center justify-center px-1 py-4 sm:px-8 lg:py-8">
           <div className="w-full max-w-md">
             {result ? <Outcome result={result} price={price} business={link.business} files={files} slug={slug} /> : (
               <>

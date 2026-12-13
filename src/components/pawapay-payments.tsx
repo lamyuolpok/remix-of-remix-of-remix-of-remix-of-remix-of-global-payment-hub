@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Landmark, RefreshCw, Smartphone, Wallet } from "lucide-react";
+import { ArrowRight, CreditCard, Landmark, RefreshCw, Smartphone, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -945,22 +945,24 @@ export function WithdrawMoney({ country, verified }: { country: string; verified
   const tiles = [
     ["mobile", "Mobile money", "To a mobile wallet", Smartphone],
     ["bank", "Bank", "To your bank account", Landmark],
-    ["other", "Other", "Coming soon", Wallet],
+    ["card", "Card", "Coming soon", CreditCard],
+    ["apple", "Apple Pay", "Coming soon", Wallet],
+    ["google", "Google Pay", "Coming soon", Wallet],
   ] as const;
   const top = (
     <div className="mt-5">
       <p className={step}>
         <span className={num}>1</span>Withdraw to
       </p>
-      <div role="radiogroup" aria-label="Withdraw to" className="grid grid-cols-3 gap-2">
+      <div role="radiogroup" aria-label="Withdraw to" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {tiles.map(([v, name, hint, Icon]) => (
           <button
             key={v}
             type="button"
             role="radio"
             aria-checked={to === v}
-            disabled={v === "other"}
-            onClick={() => v !== "other" && setTo(v)}
+            disabled={v !== "mobile" && v !== "bank"}
+            onClick={() => (v === "mobile" || v === "bank") && setTo(v)}
             className={`flex min-w-0 flex-col items-start gap-1.5 rounded-[6px] border p-2.5 text-left transition-colors disabled:opacity-50 ${to === v ? "border-primary bg-secondary" : "border-border hover:bg-muted"}`}
           >
             <Icon className={`h-4 w-4 ${to === v ? "text-primary" : "text-muted-foreground"}`} />

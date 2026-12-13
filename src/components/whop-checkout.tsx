@@ -8,7 +8,7 @@ import { WHOP_ACCOUNT_ID, minorUnits } from "@/lib/whop";
 import { chargePayLink, chargeWhopDeposit, payLinkState, whopDepositState } from "@/lib/whop.functions";
 
 type Outcome = { state: "paid" | "pending"; reference: string };
-type Props = { slug?: string; target?: "link" | "deposit"; title: string; amount: number; currency: string; payLabel: string; onDone: (o: Outcome) => void; onAttempt?: (active: boolean) => void };
+type Props = { slug?: string; target?: "link" | "deposit"; title: string; amount: number; currency: string; payLabel: string; onDone: (o: Outcome) => void; onAttempt?: (active: boolean) => void; method?: string };
 type Wallet = "apple_pay" | "google_pay";
 const WALLET_NAME: Record<Wallet, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay" };
 
@@ -24,7 +24,8 @@ export default function WhopCheckout(props: Props) {
   </WhopElements>;
 }
 
-function Form({ slug = "", target = "link", title, amount, currency, payLabel, onDone, onAttempt }: Props) {
+function Form({ slug = "", target = "link", title, amount, currency, payLabel, onDone, onAttempt, method = "card" }: Props) {
+  const wallet: Wallet | null = method === "apple_pay" || method === "google_pay" ? method : null;
   const payments = usePayments();
   const whop = useWhop();
   const chargeLink = useServerFn(chargePayLink), chargeDeposit = useServerFn(chargeWhopDeposit);
@@ -102,12 +103,11 @@ function Form({ slug = "", target = "link", title, amount, currency, payLabel, o
     finally { setBusy(""); }
   }
   return <form onSubmit={pay} className="space-y-5">
-    {wallets === null ? <div className="h-12 animate-pulse rounded-lg bg-muted" /> : wallets.length > 0 && <div className="space-y-2">{wallets.map((w) => <button key={w.type} type="button" disabled={!!busy} onClick={() => payWallet(w.type)} aria-label={`Pay with ${WALLET_NAME[w.type]}`} style={{ background: w.art?.color ?? "#000" }} className="flex h-12 w-full items-center justify-center rounded-lg text-base font-semibold text-white transition hover:opacity-90 disabled:opacity-60">{busy === w.type ? "Processing…" : w.art ? <img src={w.art.image} alt="" className="h-6" /> : WALLET_NAME[w.type]}</button>)}</div>}
-    <p className="text-xs text-muted-foreground">Apple Pay and Google Pay appear when supported by this device, currency and account.</p>
     <label className="block text-sm font-medium">Email<input ref={emailRef} name="email" type="email" autoComplete="email" required placeholder="you@example.com" className="mt-1 h-11 w-full rounded-[6px] border border-input bg-background px-3 text-sm outline-hidden focus:border-primary focus:ring-2 focus:ring-ring/30" /></label>
-    <div><p className="mb-2 text-sm font-medium">Available Whop payment methods</p><PaymentElement layout="horizontal" separated wallets={{ applePay: "never", googlePay: "never", payPal: "auto" }} fields={{ billingDetails: "minimal" }} onChange={(e) => setComplete(e.complete)} onError={(e) => setErr(e.message)} fallback={<div className="h-40 animate-pulse rounded-lg bg-muted" />} /></div>
+    {wallet ? (wallets === null ? <div className="h-12 animate-pulse rounded-lg bg-muted" /> : wallets.filter((w) => w.type === wallet).map((w) => <button key={w.type} type="button" disabled={!!busy} onClick={() => payWallet(w.type)} aria-label={`Pay with ${WALLET_NAME[w.type]}`} style={{ background: w.art?.color ?? "#000" }} className="flex h-12 w-full items-center justify-center rounded-lg text-base font-semibold text-white transition hover:opacity-90 disabled:opacity-60">{busy === w.type ? "Processing…" : w.art ? <img src={w.art.image} alt="" className="h-6" /> : WALLET_NAME[w.type]}</button>)[0] ?? <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">{WALLET_NAME[wallet]} isn't available on this device or browser. Choose Card instead.</p>)
+    : <div><p className="mb-2 text-sm font-medium">{method === "bank" ? "Bank details" : "Card details"}</p><PaymentElement layout="horizontal" separated wallets={{ applePay: "never", googlePay: "never", payPal: "never" }} fields={{ billingDetails: "minimal" }} onChange={(e) => setComplete(e.complete)} onError={(e) => setErr(e.message)} fallback={<div className="h-40 animate-pulse rounded-lg bg-muted" />} /></div>}
     {err && <p role="alert" className="rounded-[6px] bg-destructive/10 px-3 py-2 text-sm text-destructive">{err}</p>}
-    <button disabled={(!complete && !attempt.current) || !!busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary text-base font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"><Lock className="h-4 w-4" />{busy === "payment" ? "Processing…" : attempt.current ? "Retry same payment" : payLabel}</button>
+    {!wallet && <button disabled={(!complete && !attempt.current) || !!busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary text-base font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"><Lock className="h-4 w-4" />{busy === "payment" ? "Processing…" : attempt.current ? "Retry same payment" : payLabel}</button>}
     <BrandingElement />
   </form>;
 }
