@@ -16,7 +16,7 @@ async function whop(path: string, init: { method?: string; body?: Json; idem?: s
       ...(init.body ? { body: JSON.stringify(init.body) } : {}),
       signal: AbortSignal.timeout(25000),
     });
-  } catch { throw new Error("The payment service did not respond. Please try again."); }
+  } catch { throw new Error("Whop did not respond. Retry the unchanged request so its original reference is reused."); }
   const text = await res.text();
   if (!res.ok) {
     console.error(`Whop request failed [${res.status}] ${init.method ?? "GET"} ${path.split("?")[0]}: ${text.slice(0, 600)}`);
@@ -166,10 +166,15 @@ export async function issueCard(s: Session, v: { label: string; amount: number; 
   await requireVerified(s);
   if (v.amount < MIN_CARD_LOAD) throw new Error(`Load at least $${MIN_CARD_LOAD} on the card`);
   const before = await wallet(s);
+  const name = whopCardName(v.label, s.uid, v.key);
+  // Reopening an uncertain request must find its real card, even after its
+  // reserved limit reduced the available balance.
+  const existing = before.cards.find((x) => x.card.name === name);
+  if (existing) return { ...view(existing.card, existing.money), holder: null };
   if (v.amount > before.available) throw new Error("Not enough funds in your USD balance to load this card");
   const owner = ((await whop("/accounts/me")) as { owner?: { id?: string; name?: string } }).owner;
   if (!owner?.id) throw new Error("Card issuing is not set up on the Whop account.");
-  const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name: whopCardName(v.label, s.uid), spend_limit: v.amount, spend_limit_frequency: "one_time" } })) as unknown as Card;
+  const c = (await whop("/cards", { method: "POST", idem: v.key, body: { account_id: WHOP_ACCOUNT_ID, assigned_user_id: owner.id, name, spend_limit: v.amount, spend_limit_frequency: "one_time" } })) as unknown as Card;
   if (!c.id) throw new Error("Whop is still reviewing card issuing for this account. Try again later.");
   // Two cards issued at the same moment must not load the same money twice.
   if ((await wallet(s)).overdrawn) {

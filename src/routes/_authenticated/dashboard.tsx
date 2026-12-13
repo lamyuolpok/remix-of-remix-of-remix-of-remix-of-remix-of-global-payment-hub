@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { toast } from "sonner";
 import {
@@ -16,6 +17,7 @@ import { SIDEBAR_ICONS } from "@/components/sidebar-icons";
 import { Developer, DocsLink, SettingsView, StatusBadge } from "@/components/account";
 import { DEV_VIEWS, SETTINGS_VIEWS } from "@/lib/account";
 import { Logo } from "@/components/logo";
+import { CardFace } from "@/components/real-card-face";
 import { supabase } from "@/lib/db";
 import { CARD_TEMPLATES, cardBackground, cardNumberText, fundedWallets } from "@/lib/cards";
 import { MIN_CARD_LOAD, cardFundingError } from "@/lib/whop";
@@ -853,19 +855,30 @@ function Exchange() {
 }
 
 const CARD_VIEWS = [["overview", "Overview"], ["list", "Cards"]] as const;
-type VCard = { id: string; label: string; holder_name: string | null; phone: string | null; email: string | null; billing_country: string | null; billing_city: string | null; billing_address: string | null; postal_code: string | null; last4: string; spend_limit: number; currency: string; frozen: boolean; template: string; color: string | null; bg_image: string | null; logo_url: string | null; created_at: string; whop_id?: string | null };
+type VCard = { id: string; label: string; holder_name: string | null; last4: string; spend_limit: number; currency: string; frozen: boolean; template: string; color: string | null; bg_image: string | null; logo_url: string | null; created_at: string; whop_id: string; status: string; design_saved: boolean };
 
 function useCards() {
-  return useQuery({ queryKey: ["cards"], queryFn: async () => { const { data, error } = await supabase.from("virtual_cards").select("*").order("created_at"); if (error) throw error; return (data ?? []) as VCard[]; } });
+  const read = useServerFn(getRealCards);
+  return useQuery({ queryKey: ["cards"], queryFn: async () => {
+    const [live, saved] = await Promise.all([read(), supabase.from("virtual_cards").select("*").order("created_at")]);
+    // A design record is optional, never evidence that a real card exists.
+    const designs = (saved.data ?? []) as (Partial<VCard> & { id: string })[];
+    return live.cards.map((r): VCard => {
+      const d = designs.find((x) => x.whop_id === r.id);
+      return { id: d?.id ?? r.id, whop_id: r.id, label: r.label, holder_name: d?.holder_name ?? null, last4: r.last4 ?? "", spend_limit: r.loaded, currency: "USD", frozen: r.status === "frozen", status: r.status, template: d?.template ?? "classic", color: d?.color ?? null, bg_image: d?.bg_image ?? null, logo_url: d?.logo_url ?? null, created_at: r.created_at ?? "", design_saved: !!d };
+    });
+  } });
 }
 
 /** Real cards live at Whop; the server only returns the ones this business issued. */
 function useRealCards() {
-  return useQuery({ queryKey: ["real-cards"], queryFn: () => getRealCards() });
+  const read = useServerFn(getRealCards);
+  return useQuery({ queryKey: ["real-cards"], queryFn: () => read() });
 }
 type RealCard = Awaited<ReturnType<typeof getRealCard>>;
 
 function CardFunding({ c, real }: { c: VCard; real: RealCard }) {
+  const fund = useServerFn(fundRealCard);
   const qc = useQueryClient();
   const [direction, setDirection] = useState<"topup" | "pullout" | null>(null);
   const [amount, setAmount] = useState("");
@@ -875,19 +888,17 @@ function CardFunding({ c, real }: { c: VCard; real: RealCard }) {
       if (!direction) throw new Error("Choose a transfer action");
       const refused = cardFundingError(direction, Number(amount), { loaded: real.loaded, spent: real.spent, canceled: real.status === "canceled" }, real.available);
       if (refused) throw new Error(refused);
-      return fundRealCard({ data: { id: real.id, direction, amount: Number(amount) } });
+      return fund({ data: { id: real.id, direction, amount: Number(amount) } });
     },
     onSuccess: async () => {
       toast.success(direction === "topup" ? "Card topped up" : "Funds returned to your balance");
       setDirection(null); setAmount("");
-      await Promise.all([qc.invalidateQueries({ queryKey: ["real-card", real.id] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["cards"] }), qc.invalidateQueries({ queryKey: ["real-card", real.id] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
     },
     onError: (e: Error) => toast.error(e.message),
   });
   return <>
     <div className="border-b border-border py-4">
-      <p className="text-xs text-muted-foreground">Card balance</p>
-      <p className="mt-1 text-2xl font-semibold">{fmt(real.balance, "USD")}</p>
       <p className="mt-1 text-xs text-muted-foreground">{fmt(real.available, "USD")} available to load from card and wallet payments you received in USD.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button className="rounded-[6px]" disabled={real.status === "canceled"} onClick={() => { setAmount(""); setDirection("topup"); }}><Plus className="h-4 w-4" />Top up</Button>
@@ -907,22 +918,6 @@ function CardFunding({ c, real }: { c: VCard; real: RealCard }) {
   </>;
 }
 
-function CardFace({ c, big = false }: { c: Pick<VCard, "label" | "holder_name" | "created_at" | "last4" | "spend_limit" | "currency" | "frozen" | "template" | "color" | "bg_image" | "logo_url">; big?: boolean }) {
-  return (
-    <div role="img" aria-label={`${c.label} card preview`} style={{ background: cardBackground(c) }} className={`card-preview relative aspect-[1.586] min-h-64 w-full overflow-hidden rounded-[8px] text-card-preview-foreground shadow-soft ${big ? "p-5" : "p-4"} ${c.frozen ? "grayscale" : ""}`}>
-      <div className="absolute inset-0 bg-card-preview-overlay" />
-      <div className="relative flex h-full min-h-54 flex-col justify-between gap-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">{c.logo_url ? <img src={c.logo_url} alt="Card logo" className={`${big ? "h-9" : "h-7"} max-w-36 object-contain`} /> : <span className="text-sm font-bold">LIVRA PAYMENT</span>}<p className="mt-1 break-words text-xs opacity-90">{c.label}</p></div>
-          <span className="shrink-0 text-right text-xs font-semibold">VIRTUAL<span className="mt-1 block font-normal opacity-90">{c.frozen ? "Frozen" : "Active"}</span></span>
-        </div>
-        <div><p className="mb-1 text-[10px] opacity-80">CARD NUMBER</p><p className="whitespace-nowrap font-mono text-lg sm:text-xl">•••• •••• •••• {c.last4}</p></div>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 text-xs"><div className="min-w-0"><p className="text-[10px] opacity-80">CARDHOLDER</p><p className="mt-1 break-words font-semibold uppercase">{c.holder_name || "Not provided"}</p></div><div className="text-right"><p className="text-[10px] opacity-80">CURRENCY</p><p className="mt-1 font-semibold">{c.currency}</p></div></div>
-        <div className="flex flex-wrap items-end justify-between gap-2 border-t border-card-preview-foreground/25 pt-2 text-xs"><div><p className="text-[10px] opacity-80">ISSUED</p><p className="mt-1">{new Date(c.created_at).toLocaleDateString(undefined, { month: "2-digit", year: "numeric" })}</p></div><div className="text-right"><p className="text-[10px] opacity-80">SPEND LIMIT</p><p className="mt-1 font-semibold">{fmt(Number(c.spend_limit), c.currency)}</p></div></div>
-      </div>
-    </div>
-  );
-}
 
 function Cards() {
   const search = Route.useSearch();
@@ -932,33 +927,40 @@ function Cards() {
       <div className="flex gap-1.5 md:hidden">
         {CARD_VIEWS.map(([v, l]) => <Link key={v} to="/dashboard" search={{ tab: "cards", view: v }} className={`rounded-full px-3 py-1.5 text-xs ${view === v ? "bg-primary text-primary-foreground" : "bg-card"}`}>{l}</Link>)}
       </div>
-      {view === "details" && search.card ? <CardDetails id={search.card} /> : view === "edit" && search.card ? <CardEdit id={search.card} /> : view === "list" ? <CardList /> : <CardsOverview />}
+      {view === "details" && search.card ? <CardDetails key={search.card} id={search.card} /> : view === "edit" && search.card ? <CardEdit id={search.card} /> : view === "list" ? <CardList /> : <CardsOverview />}
     </div>
   );
 }
 
 function IssueCard() {
+  const issue = useServerFn(issueRealCard);
+  const navigate = Route.useNavigate();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState("");
+  const [label, setLabel] = useState("");
+  const [amount, setAmount] = useState("");
   const real = useRealCards();
   const available = real.data?.available ?? 0;
   const create = useMutation({
     mutationFn: async (v: { label: string; amount: number }) => {
       // The card is issued by Whop first; our record only keeps its name and design.
-      const issued = await issueRealCard({ data: { ...v, key } });
-      const { error } = await supabase.from("virtual_cards").insert({ label: v.label, holder_name: issued.holder, whop_id: issued.id, last4: issued.last4 ?? "", spend_limit: v.amount, currency: "USD" } as never);
-      if (error) throw error;
+      return issue({ data: { ...v, key } });
     },
-    onSuccess: () => { toast.success("Card issued"); setOpen(false); qc.invalidateQueries({ queryKey: ["cards"] }); qc.invalidateQueries({ queryKey: ["real-cards"] }); },
+    onSuccess: async (issued) => {
+      toast.success(issued.issued ? "Real card issued" : "Whop is preparing your card");
+      setOpen(false); setKey(""); setLabel(""); setAmount("");
+      await Promise.all([qc.invalidateQueries({ queryKey: ["cards"] }), qc.invalidateQueries({ queryKey: ["real-cards"] })]);
+      navigate({ to: "/dashboard", search: { tab: "cards", view: "details", card: issued.id } });
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   return (
     <>
-      <Button onClick={() => { setKey(crypto.randomUUID()); setOpen(true); }} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
+      <Button onClick={() => { if (!key) setKey(crypto.randomUUID()); setOpen(true); }} className="rounded-full"><Plus className="h-4 w-4" />Issue card</Button>
       <Dialog open={open} onOpenChange={(o) => { if (!create.isPending) setOpen(o); }}>
         <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-[8px] sm:max-w-md">
-          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>A real USD card you can use online. It is loaded from the card and wallet payments you received in USD.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Issue a card</DialogTitle><DialogDescription>Create a new real Whop card, with its own number. The initial spend limit reserves your confirmed USD payment earnings; it is not a top-up of an existing card.</DialogDescription></DialogHeader>
           <form className="space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
@@ -966,10 +968,13 @@ function IssueCard() {
             if (!p.success) { toast.error(`Enter a card name and at least $${MIN_CARD_LOAD} to load`); return; }
             create.mutate(p.data);
           }}>
-            <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" required className={input} placeholder="e.g. Online shopping" /></div>
-            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Amount to load (USD)</label><input id="c-amount" name="amount" type="number" min={MIN_CARD_LOAD} step="0.01" required className={input} /></div>
-            <p className="text-sm text-muted-foreground">Available to load {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
-            <Button type="submit" disabled={create.isPending} className="w-full rounded-[6px]">{create.isPending ? "Issuing…" : "Issue card"}</Button>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-label">Card name</label><input id="c-label" name="label" value={label} onChange={(e) => { setLabel(e.target.value); setKey(crypto.randomUUID()); }} required className={input} placeholder="e.g. Online shopping" /></div>
+            <div><label className="text-xs text-muted-foreground" htmlFor="c-amount">Initial spend limit (USD)</label><input id="c-amount" name="amount" value={amount} onChange={(e) => { setAmount(e.target.value); setKey(crypto.randomUUID()); }} type="number" min={MIN_CARD_LOAD} step="0.01" required className={input} /></div>
+            <p className="text-sm text-muted-foreground">Confirmed USD available {real.isLoading ? "…" : <span className="font-semibold text-foreground">{fmt(available, "USD")}</span>}</p>
+            {real.error && <p role="alert" className="text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to check your USD balance."}</p>}
+            {create.error && <p role="alert" className="text-sm text-destructive">{create.error.message}</p>}
+            <p className="text-xs text-muted-foreground">Issued under the platform owner’s Whop identity. Whop may review issuance before providing card information.</p>
+            <Button type="submit" disabled={create.isPending || real.isLoading || !!real.error} className="w-full rounded-[6px]">{create.isPending ? "Issuing…" : "Issue card"}</Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -986,7 +991,7 @@ function CardRows({ list }: { list: VCard[] }) {
           <Link to="/dashboard" search={{ tab: "cards", view: "details", card: c.id }} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 py-3 hover:bg-muted/50">
             <span style={{ background: cardBackground(c) }} className="h-8 w-12 shrink-0 rounded-[4px]" />
             <span className="min-w-0"><span className="block truncate font-medium">{c.label}</span><span className="block truncate text-xs text-muted-foreground">{c.holder_name ?? "—"} · •••• {c.last4}</span></span>
-            <span className="text-right text-xs"><span className="block font-semibold">{fmt(Number(c.spend_limit), c.currency)}</span><span className={c.frozen ? "text-destructive" : "text-muted-foreground"}>{c.frozen ? "Frozen" : "Active"}</span></span>
+            <span className="text-right text-xs"><span className="block font-semibold">{fmt(Number(c.spend_limit), c.currency)}</span><span className={c.frozen ? "text-destructive" : "text-muted-foreground"}>{c.status}</span></span>
           </Link>
         </li>
       ))}
@@ -1001,7 +1006,7 @@ function CardsOverview() {
   const total = (real.data?.cards ?? []).reduce((s, t) => s + t.spent, 0);
   const stats = [
     { label: "Cards", value: String(list.length) },
-    { label: "Active", value: String(list.filter((c) => !c.frozen).length) },
+    { label: "Active", value: String(list.filter((c) => c.status === "active").length) },
     { label: "Frozen", value: String(list.filter((c) => c.frozen).length) },
     { label: "Card spend", value: fmt(total, "USD") },
   ];
@@ -1012,57 +1017,75 @@ function CardsOverview() {
       </div>
       <div className={card}>
         <div className="flex items-center justify-between"><h2 className="font-semibold">Recent cards</h2><Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-sm text-primary">View all</Link></div>
-        <CardRows list={list.slice(-5).reverse()} />
+        {q.isLoading ? <TableSkeleton /> : q.error ? <p role="alert" className="mt-3 text-sm text-destructive">{q.error instanceof Error ? q.error.message : "Unable to load Whop cards."}</p> : <CardRows list={list.slice(-5).reverse()} />}
             </div>
     </div>
   );
 }
 
 function CardList() {
-  const list = useCards().data ?? [];
-  return <div className={card}><h2 className="font-semibold">All cards</h2><div className="mt-2"><CardRows list={list} /></div></div>;
+  const q = useCards();
+  return <div className={card}><h2 className="font-semibold">All cards</h2><div className="mt-2">{q.isLoading ? <TableSkeleton /> : q.error ? <p role="alert" className="text-sm text-destructive">{q.error instanceof Error ? q.error.message : "Unable to load Whop cards."}</p> : <CardRows list={q.data ?? []} />}</div></div>;
 }
 
 function CardDetails({ id }: { id: string }) {
+  const read = useServerFn(getRealCard);
+  const update = useServerFn(setRealCardState);
   const qc = useQueryClient();
   const q = useCards();
-  const c = (q.data ?? []).find((x) => x.id === id);
+  const c = (q.data ?? []).find((x) => x.id === id || x.whop_id === id);
   const whopId = c?.whop_id ?? "";
-  const real = useQuery({ queryKey: ["real-card", whopId], enabled: !!whopId, queryFn: () => getRealCard({ data: { id: whopId, reveal: false } }) });
+  const real = useQuery({ queryKey: ["real-card", whopId], enabled: !!whopId, queryFn: () => read({ data: { id: whopId, reveal: false } }) });
   const [secrets, setSecrets] = useState<RealCard["secrets"]>(null);
+  useEffect(() => {
+    setSecrets(null);
+  }, [whopId]);
+  useEffect(() => {
+    if (!secrets) return;
+    const hide = () => { if (document.hidden) setSecrets(null); };
+    const timer = window.setTimeout(() => setSecrets(null), 60000);
+    document.addEventListener("visibilitychange", hide);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", hide); };
+  }, [secrets]);
   const reveal = useMutation({
-    mutationFn: () => getRealCard({ data: { id: whopId, reveal: true } }),
+    mutationFn: () => read({ data: { id: whopId, reveal: true } }),
     onSuccess: (r) => setSecrets(r.secrets),
     onError: (e: Error) => toast.error(e.message),
   });
   const state = useMutation({
     mutationFn: async (action: "freeze" | "unfreeze" | "cancel") => {
-      await setRealCardState({ data: { id: whopId, action } });
-      if (action !== "cancel") { const { error } = await supabase.from("virtual_cards").update({ frozen: action === "freeze" }).eq("id", id); if (error) throw error; }
+      await update({ data: { id: whopId, action } });
+
     },
     onSuccess: (_d, action) => { if (action === "cancel") toast.success("Card cancelled. Its unspent money is back in your balance."); setSecrets(null); qc.invalidateQueries({ queryKey: ["cards"] }); qc.invalidateQueries({ queryKey: ["real-card", whopId] }); qc.invalidateQueries({ queryKey: ["real-cards"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
   if (q.isLoading) return <div className={card + " max-w-3xl"}><DetailsSkeleton /></div>;
+  if (q.error) return <p role="alert" className={card + " text-sm text-destructive"}>{q.error instanceof Error ? q.error.message : "Unable to load your Whop cards."}</p>;
   if (!c) return <p className={card + " text-sm"}>Card not found. <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-primary underline">Back to cards</Link></p>;
   const r = real.data;
   const canceled = r?.status === "canceled";
   const frozen = r ? r.status === "frozen" : c.frozen;
-  const status = !r ? "—" : canceled ? "Cancelled" : frozen ? "Frozen" : r.status === "active" ? "Active" : "Being set up";
+  const status = !r ? c.status : canceled ? "Cancelled" : frozen ? "Frozen" : r.status === "active" ? "Active" : r.status;
   const face = { ...c, frozen: frozen || canceled, last4: r?.last4 ?? c.last4, spend_limit: r?.loaded ?? c.spend_limit, holder_name: secrets?.holder ?? c.holder_name };
-  const rows: [string, string][] = [["Card name", c.label], ["Name on card", face.holder_name ?? "—"], ["Number", cardNumberText(secrets?.number, face.last4, !!secrets)], ["Expiry date", r?.expiry ?? "—"], ["Security code", secrets?.cvc ?? "•••"], ["Loaded", r ? fmt(r.loaded, "USD") : "—"], ["Spent", r ? fmt(r.spent, "USD") : "—"], ["Currency", "USD"], ["Status", status], ["Issued", new Date(c.created_at).toLocaleDateString()]];
+  const rows: [string, string][] = [["Card name", c.label], ["Name on card", face.holder_name ?? "—"], ["Number", cardNumberText(secrets?.number, face.last4, !!secrets)], ["Expiry date", secrets ? r?.expiry ?? "—" : "••/••"], ["Security code", secrets?.cvc ?? "•••"], ["Loaded", r ? fmt(r.loaded, "USD") : "—"], ["Spent", r ? fmt(r.spent, "USD") : "—"], ["Currency", "USD"], ["Status", status], ["Issued", c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"]];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-3">
         <Link to="/dashboard" search={{ tab: "cards", view: "list" }} className="text-sm text-muted-foreground hover:text-foreground">← All cards</Link>
-        <CardFace c={face} big />
+        <CardFace c={face} big secrets={secrets} expiry={r?.expiry ?? null} status={status} onReveal={() => secrets ? setSecrets(null) : reveal.mutate()} revealing={reveal.isPending} revealDisabled={!r?.issued || r.status !== "active"} />
+        <div className={card + " grid grid-cols-2 gap-4"}>
+          <div><p className="text-xs text-muted-foreground">Spend limit</p><p className="mt-1 text-xl font-semibold">{r ? fmt(r.loaded, "USD") : "—"}</p></div>
+          <div><p className="text-xs text-muted-foreground">Balance</p><p className="mt-1 text-xl font-semibold">{r ? fmt(r.balance, "USD") : "—"}</p><p className="mt-1 text-[10px] text-muted-foreground">Limit minus pending and completed purchases</p></div>
+        </div>
+        {r && !r.issued && <p className="text-sm text-muted-foreground">Whop status: {r.status}. Card information appears only after Whop issues the card.</p>}
         {!whopId ? <p className={card + " text-sm text-muted-foreground"}>This card was made before real cards were available and cannot be used to pay. Issue a new card to get a real one.</p>
           : real.isLoading ? <div className="py-4"><DetailsSkeleton /></div>
           : !r ? <p className="py-4 text-sm text-destructive">{real.error instanceof Error ? real.error.message : "Unable to load this card."}</p>
           : <CardFunding c={c} real={r} />}
         {r && !canceled && <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" className="rounded-[6px]" disabled={state.isPending} onClick={() => state.mutate(frozen ? "unfreeze" : "freeze")}><Snowflake className="h-4 w-4" />{frozen ? "Unfreeze" : "Freeze"}</Button>
-          <Button variant="secondary" className="rounded-[6px]" disabled={reveal.isPending || r.status !== "active"} onClick={() => (secrets ? setSecrets(null) : reveal.mutate())}>{secrets ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}{secrets ? "Hide details" : reveal.isPending ? "Loading…" : "Show details"}</Button>
+
         </div>}
         <Button asChild className="w-full rounded-[6px]"><Link to="/dashboard" search={{ tab: "cards", view: "edit", card: c.id }}><Palette className="h-4 w-4" />Edit design</Link></Button>
         <dl className={card + " space-y-2 text-sm"}>{rows.map(([k, v]) => <div key={k} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words text-right font-medium">{v}</dd></div>)}</dl>
@@ -1076,12 +1099,18 @@ function CardDetails({ id }: { id: string }) {
 function CardEdit({ id }: { id: string }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const c = (useCards().data ?? []).find((x) => x.id === id);
+  const c = (useCards().data ?? []).find((x) => x.id === id || x.whop_id === id);
   const [d, setD] = useState<{ template: string; color: string | null; bg_image: string | null; logo_url: string | null } | null>(null);
   const [busy, setBusy] = useState("");
   const design = d ?? (c ? { template: c.template, color: c.color, bg_image: c.bg_image, logo_url: c.logo_url } : null);
   const save = useMutation({
-    mutationFn: async () => { if (!design) return; const { error } = await supabase.from("virtual_cards").update(design).eq("id", id); if (error) throw error; },
+    mutationFn: async () => {
+      if (!design || !c) return;
+      const result = c.design_saved
+        ? await supabase.from("virtual_cards").update(design).eq("id", c.id)
+        : await supabase.from("virtual_cards").insert({ ...design, label: c.label, whop_id: c.whop_id, holder_name: c.holder_name, last4: c.last4, currency: "USD" } as never);
+      if (result.error) throw result.error;
+    },
     onSuccess: () => { toast.success("Card design saved"); qc.invalidateQueries({ queryKey: ["cards"] }); navigate({ to: "/dashboard", search: { tab: "cards", view: "details", card: id } }); },
     onError: (e: Error) => toast.error(e.message),
   });

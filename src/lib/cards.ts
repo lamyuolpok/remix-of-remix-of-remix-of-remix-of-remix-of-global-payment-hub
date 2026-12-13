@@ -1,6 +1,7 @@
 /** Card design templates; a custom colour or uploaded background overrides the template. */
 export const CARD_TEMPLATES: { id: string; name: string; bg: string }[] = [
   { id: "indigo", name: "Indigo", bg: "linear-gradient(135deg,#3b2f9e,#6d5ce8)" },
+  { id: "classic", name: "Classic blue", bg: "#2b4697" },
   { id: "midnight", name: "Midnight", bg: "linear-gradient(135deg,#0f1020,#2b2d55)" },
   { id: "lime", name: "Lime", bg: "linear-gradient(135deg,#3f6212,#a3e635)" },
   { id: "sunset", name: "Sunset", bg: "linear-gradient(135deg,#c2410c,#f472b6)" },
@@ -32,8 +33,8 @@ export function fundedWallets(wallets: [string, number][], transfers: CardTransf
 export function cardNumberText(number: string | null | undefined, last4: string, shown: boolean): string {
   if (!shown) return `•••• •••• •••• ${last4}`;
   const digits = (number ?? "").replace(/\D/g, "");
-  const src = digits.length === 16 ? digits : `000000000000${last4}`.slice(-16);
-  return (src.match(/.{1,4}/g) ?? [src]).join(" ");
+  if (digits.length < 13 || digits.length > 19) return `•••• •••• •••• ${last4}`;
+  return (digits.match(/.{1,4}/g) ?? [digits]).join(" ");
 }
 
 export function cardFunds(id: string, transfers: CardTransfer[], purchases: { kind: string; amount: number; currency: string }[], currency: string): number {

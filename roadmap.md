@@ -49,3 +49,10 @@
 - [ ] Payment page redesigned like the sign-in page, Stripe-style, for links and content
 - [ ] Loading skeletons
 - [ ] Meta-style verified badge for verified businesses
+
+## Real Whop card issuing and display
+- [x] Load cards directly from Whop, including cards with no saved design record.
+- [x] Issue with a stable request reference and open the actual issued card.
+- [x] Blue reference-style card with on-card reveal and limit/balance below.
+- [x] Test issuing safeguards and signed-in screens without spending real money.
+- [ ] Confirm a successful live issuance and live credential reveal (requires a verified business with confirmed USD earnings and the owner's authorized live issuance).

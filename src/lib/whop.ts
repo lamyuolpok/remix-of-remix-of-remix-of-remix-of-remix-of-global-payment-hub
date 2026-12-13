@@ -19,9 +19,9 @@ export const whopMethodLabel = (type: string | null | undefined) => (type ? METH
 
 /** A real card belongs to a business when its Whop name ends with that business's tag. */
 const tag = (uid: string) => ` · LV-${uid}`;
-export const whopCardName = (label: string, uid: string) => `${label.trim().slice(0, 40)}${tag(uid)}`;
+export const whopCardName = (label: string, uid: string, requestKey?: string) => `${label.trim().slice(0, 40)}${requestKey ? ` · R-${requestKey}` : ""}${tag(uid)}`;
 export const ownsWhopCard = (name: string | null | undefined, uid: string) => !!uid && !!name && name.endsWith(tag(uid));
-export const whopCardLabel = (name: string | null | undefined) => (name ?? "").replace(/ · LV-.*$/, "");
+export const whopCardLabel = (name: string | null | undefined) => (name ?? "").replace(/ · LV-.*$/, "").replace(/ · R-.*$/, "");
 
 export type CardMoney = { loaded: number; spent: number; canceled: boolean };
 const cents = (n: number) => Math.round(n * 100) / 100;
@@ -52,5 +52,5 @@ export const chargeInput = z.object({ slug: slugSchema, token: z.string().regex(
 export const paymentIdSchema = z.string().regex(/^pay_[A-Za-z0-9]{6,40}$/);
 export const cardIdSchema = z.string().regex(/^icrd_[A-Za-z0-9]{6,40}$/);
 const money = z.number().positive().max(100000);
-export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: money, key: z.uuid() });
+export const issueCardInput = z.object({ label: z.string().trim().min(2).max(40), amount: money.min(MIN_CARD_LOAD).multipleOf(0.01), key: z.uuid() });
 export const fundCardInput = z.object({ id: cardIdSchema, direction: z.enum(["topup", "pullout"]), amount: money });
